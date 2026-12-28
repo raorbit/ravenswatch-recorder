@@ -19,7 +19,6 @@ import {
   setClipStarred,
   deleteMatch as apiDeleteMatch,
   deleteClip as apiDeleteClip,
-  retryEnrichment as apiRetryEnrichment,
   toStatus,
   StatusSocket,
   type MatchSummary,
@@ -52,14 +51,10 @@ type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 export type ClipDeleteResult = ClipDeleteOutcome | 'failed';
 
 const EMPTY_COUNTS: BucketCounts = {
-  ranked: 0,
-  unranked: 0,
-  turbo: 0,
-  abilityDraft: 0,
-  event: 0,
-  manual: 0,
-  clips: 0,
+  runs: 0,
+  starred: 0,
   unsorted: 0,
+  clips: 0,
 };
 
 export interface LibraryState {
@@ -127,8 +122,6 @@ export interface LibraryState {
   readonly selectClip: (clip: Clip) => void;
   readonly setStatus: (status: Status | null) => void;
   readonly toggleStar: (id: number, starred: boolean) => Promise<void>;
-  // Ask the core to try enriching a match again after it gave up (the row's "Retry enrichment").
-  readonly retryEnrichment: (id: number) => Promise<void>;
   // Star/unstar a clip (exempts it from the retention sweep), mirroring toggleStar for matches.
   readonly toggleClipStar: (id: number, starred: boolean) => Promise<void>;
   // Delete a recording — never its clips (they have their own delete). A recording with clips
@@ -417,7 +410,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     deleteError: null,
     update: null,
 
-    bucket: 'ranked',
+    bucket: 'runs',
     resultFilter: 'all',
     search: '',
     dateFilter: null,
@@ -469,20 +462,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         }));
       }
     },
-    // The row goes back to `pending` at once so the menu item disappears. A refused retry (the
-    // core says the match can't be looked up) leaves the row as it was; the next reload reconciles.
-    retryEnrichment: async (id) => {
-      try {
-        await apiRetryEnrichment(id);
-        invalidatePendingLoad();
-        set((s) => ({
-          matches: s.matches.map((m) => (m.id === id ? { ...m, enrichmentState: 'pending' } : m)),
-        }));
-      } catch {
-        /* the row stays `failed`, and so does its menu item */
-      }
-    },
-
     // Optimistic clip star toggle, mirroring toggleStar: flip locally for instant feedback, persist via
     // PATCH /clips/{id}, revert on failure. invalidatePendingLoad keeps an in-flight load() from
     // clobbering the flip with pre-toggle data.
@@ -616,13 +595,13 @@ export function startLibrary(): () => void {
   void primeStatus();
 
   // App-update state (Electron only): prime the current snapshot from the main process, then
-  // subscribe to pushes as the update lifecycle advances. window.dotarec is absent in
+  // subscribe to pushes as the update lifecycle advances. window.ravenrec is absent in
   // plain-browser dev, so both calls no-op there (offUpdate stays undefined).
   void (async () => {
-    const state = await window.dotarec?.getUpdateState?.();
+    const state = await window.ravenrec?.getUpdateState?.();
     if (state) useLibraryStore.getState().setUpdate(state);
   })();
-  const offUpdate = window.dotarec?.onUpdateState?.((state) => {
+  const offUpdate = window.ravenrec?.onUpdateState?.((state) => {
     useLibraryStore.getState().setUpdate(state);
   });
 

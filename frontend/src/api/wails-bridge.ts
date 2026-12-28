@@ -1,17 +1,17 @@
-// window.dotarec on top of the Wails bindings: the same DotaRecBridge surface the 0.1.x preload
+// window.ravenrec on top of the Wails bindings: the same RavenrecBridge surface the 0.1.x preload
 // exposed, so nothing else in the renderer has to know the shell changed.
 import { Events } from '@wailsio/runtime';
-import { Host } from '../../bindings/github.com/raorbit/dota-recorder-go/internal/shell';
-import type { DotaRecBridge, UpdateState } from './bridge-contract';
+import { Host } from '../../bindings/github.com/raorbit/ravenswatch-recorder/internal/shell';
+import type { RavenrecBridge, UpdateState } from './bridge-contract';
 
-const BRIDGE_BASE = 'http://127.0.0.1:3224';
+const BRIDGE_BASE = 'http://127.0.0.1:3244';
 const UPDATE_STATE_EVENT = 'updates:state';
 
-export function createBridge(bridgeToken: string): DotaRecBridge {
+export function createBridge(bridgeToken: string): RavenrecBridge {
   return {
     bridgeBase: BRIDGE_BASE,
     healthUrl: `${BRIDGE_BASE}/health`,
-    wsUrl: 'ws://127.0.0.1:3224/ws',
+    wsUrl: 'ws://127.0.0.1:3244/ws',
     bridgeToken,
     selectFolder: () => Host.SelectFolder(),
     getLaunchAtLogin: () => Host.GetLaunchAtLogin(),
@@ -31,9 +31,9 @@ export function createBridge(bridgeToken: string): DotaRecBridge {
   };
 }
 
-// Installs window.dotarec. The token has to be in hand before the app mounts, because the first
+// Installs window.ravenrec. The token has to be in hand before the app mounts, because the first
 // bridge calls happen during mount. In a plain browser there is no Go side, so the call fails and
-// window.dotarec stays undefined, which the UI already treats as "host features unavailable".
+// window.ravenrec stays undefined, which the UI already treats as "host features unavailable".
 export async function installWailsBridge(): Promise<void> {
   let bridgeToken: string;
   try {
@@ -41,5 +41,5 @@ export async function installWailsBridge(): Promise<void> {
   } catch {
     return;
   }
-  Object.defineProperty(window, 'dotarec', { value: createBridge(bridgeToken) });
+  Object.defineProperty(window, 'ravenrec', { value: createBridge(bridgeToken) });
 }

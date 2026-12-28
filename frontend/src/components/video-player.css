@@ -151,20 +151,12 @@
   outline-offset: 1px;
 }
 
-.vp-marker[data-kind='death'] {
-  background: var(--loss);
-}
-
-.vp-marker[data-kind='kill'] {
-  background: var(--win);
-}
-
-.vp-marker[data-kind='fight'] {
-  background: var(--gold);
-}
-
-.vp-marker[data-kind='roshan'] {
+.vp-marker[data-kind='chapter'] {
   background: var(--marker-blue);
+}
+
+.vp-marker[data-kind='manual'] {
+  background: var(--gold);
 }
 
 .vp-controls-row {

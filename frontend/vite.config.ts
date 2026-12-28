@@ -9,7 +9,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
   version: string;
 };
 
-// Renderer build config. The built dist/ is embedded into dotarec.exe and served by the Wails
+// Renderer build config. The built dist/ is embedded into ravenrec.exe and served by the Wails
 // asset server from its origin root; base './' keeps asset URLs relative so the same bundle also
 // loads from a plain file:// open when debugging.
 export default defineConfig({

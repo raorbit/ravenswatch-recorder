@@ -71,7 +71,7 @@
   color: var(--accent);
 }
 
-/* Dry-run marker: a dry run (dotarec.exe --dry-run) watches matches without recording them, for as
+/* Dry-run marker: a dry run (ravenrec.exe --dry-run) watches matches without recording them, for as
    long as it runs, so it is said in the status card rather than only in Settings. */
 .sb-status-dryrun {
   margin-top: 8px;

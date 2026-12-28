@@ -1,0 +1,154 @@
+/* The game settings panel. Uses the shared design tokens from styles/tokens.css. */
+
+.game-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 560px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--border-panel);
+  border-radius: var(--radius-card);
+}
+
+.game-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.game-title,
+.game-subtitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.03em;
+}
+
+.game-subtitle {
+  margin-top: 6px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  font-size: 16px;
+}
+
+.game-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.game-conn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.game-conn-dot[data-state='on'] {
+  background: var(--win);
+}
+
+.game-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.game-label {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.game-desc {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.game-row {
+  display: flex;
+  gap: 8px;
+}
+
+.game-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.game-hotkey {
+  flex: none;
+  width: 160px;
+}
+
+.game-btn {
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.game-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.game-save {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+.game-error {
+  margin: 0;
+  color: var(--loss);
+  font-size: 13px;
+}
+
+.game-heroes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.game-hero-totals {
+  width: 150px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}

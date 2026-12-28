@@ -17,8 +17,7 @@ export interface DeleteMenuLabel {
 export function deleteMenuLabel(matchCount: number, clipCount: number): DeleteMenuLabel {
   const what = matchCount === 1 ? 'recording' : `${matchCount} recordings`;
   const suffix = matchCount === 1 ? '' : ` (${matchCount})`;
-  const hint =
-    clipCount === 0 ? '' : ` (keeps ${clipCount} clip${clipCount === 1 ? '' : 's'})`;
+  const hint = clipCount === 0 ? '' : ` (keeps ${clipCount} clip${clipCount === 1 ? '' : 's'})`;
   return {
     label: `Delete ${what}${hint}`,
     armedLabel: `Click to confirm delete${suffix}`,
@@ -32,7 +31,8 @@ export function deleteMenuLabel(matchCount: number, clipCount: number): DeleteMe
 export function clipDeleteMenuLabel(clipCount: number): DeleteMenuLabel {
   return {
     label: clipCount === 1 ? 'Delete clip' : `Delete ${clipCount} clips`,
-    armedLabel: clipCount === 1 ? 'Click to confirm delete' : `Click to confirm delete (${clipCount})`,
+    armedLabel:
+      clipCount === 1 ? 'Click to confirm delete' : `Click to confirm delete (${clipCount})`,
   };
 }
 

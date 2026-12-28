@@ -53,7 +53,7 @@ describe('classifyWsFrame', () => {
     const good = classifyWsFrame({
       type: 'status',
       payload: {
-        gsi: { connected: true, lastFrameAgoMs: 10 },
+        game: { connected: true, lastFrameAgoMs: 10 },
         obs: { connected: true, sceneActive: false, recording: true },
         fsm: { state: 'RECORDING', activeMatchId: 3 },
       },
@@ -63,12 +63,12 @@ describe('classifyWsFrame', () => {
       expect(good.status.recording).toBe(true);
       expect(good.status.fsmState).toBe('RECORDING');
     }
-    expect(classifyWsFrame({ type: 'status', payload: { gsi: {} } })).toBeNull();
+    expect(classifyWsFrame({ type: 'status', payload: { game: {} } })).toBeNull();
   });
 
   it("reads the deletes a status frame says the core still has, and none from an older core's", () => {
     const status = {
-      gsi: { connected: true, lastFrameAgoMs: 10 },
+      game: { connected: true, lastFrameAgoMs: 10 },
       obs: { connected: true, sceneActive: false, recording: false },
       fsm: { state: 'IDLE', activeMatchId: null },
     };

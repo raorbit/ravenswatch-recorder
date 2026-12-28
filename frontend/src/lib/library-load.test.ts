@@ -6,22 +6,16 @@ import { mergeLibraryLoad, type LibraryLoadPrev, type Settled } from './library-
 function mkMatch(id: number): MatchSummary {
   return {
     id,
-    dotaMatchId: null,
+    runId: null,
     recordKind: 'match',
     enrichmentState: 'enriched',
     hero: null,
-    kills: null,
-    deaths: null,
-    assists: null,
-    gpm: null,
-    xpm: null,
-    netWorth: null,
-    lastHits: null,
+    heroName: null,
+    heroSlot: null,
     result: null,
-    lobbyType: null,
-    gameMode: null,
-    rankTier: null,
-    mmrDelta: null,
+    difficulty: null,
+    levelName: null,
+    chapter: null,
     durationS: null,
     playedAt: null,
     videoPath: null,
@@ -53,16 +47,12 @@ function mkClip(id: number, parentMatchId: number): Clip {
 }
 
 const COUNTS: BucketCounts = {
-  ranked: 3,
-  unranked: 0,
-  turbo: 0,
-  abilityDraft: 0,
-  event: 0,
-  manual: 0,
-  clips: 0,
+  runs: 3,
+  starred: 0,
   unsorted: 0,
+  clips: 0,
 };
-const PREV_COUNTS: BucketCounts = { ...COUNTS, ranked: 9 };
+const PREV_COUNTS: BucketCounts = { ...COUNTS, runs: 9 };
 
 function ok<T>(value: T): Settled<T> {
   return { status: 'fulfilled', value };

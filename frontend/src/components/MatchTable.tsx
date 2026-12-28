@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PopupMenu } from './PopupMenu';
 import { useLibraryStore, type ResultFilter } from '../store/library';
-import { bucketLabelOf, matchesBucket, BUCKET_LABELS } from '../store/buckets';
-import { heroDisplayName, heroIconUrl, heroIconCdnUrl } from '../data/heroes';
+import { matchesBucket, BUCKET_LABELS } from '../store/buckets';
+import { chapterLabel, difficultyLabel, runLabel } from '../data/runs';
 import { clipThumbUrl, type MatchSummary, type Clip } from '../api/client';
 import {
   EMDASH,
@@ -36,7 +36,6 @@ import {
 import { clipLabel } from '../lib/clip-format';
 import type { SortDir } from '../lib/row-sort';
 import { deleteMenuLabel, deleteBlockedLabel, clipDeleteMenuLabel } from '../lib/delete-labels';
-import { canRetryEnrichment } from '../lib/enrich-retry';
 import { deletableIds, deletingRows } from '../lib/library-delete';
 import { keepMenuListed, menuTargetIds } from '../lib/row-menu';
 import { keepListed, withoutSelected } from '../lib/row-selection';
@@ -52,10 +51,10 @@ function matchesSearch(match: MatchSummary, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (q === '') return true;
   return (
-    heroDisplayName(match.hero).toLowerCase().includes(q) ||
-    bucketLabelOf(match).toLowerCase().includes(q) ||
-    String(match.id).includes(q) ||
-    (match.dotaMatchId !== null && String(match.dotaMatchId).includes(q))
+    runLabel(match).toLowerCase().includes(q) ||
+    (chapterLabel(match) ?? '').toLowerCase().includes(q) ||
+    (difficultyLabel(match.difficulty) ?? '').toLowerCase().includes(q) ||
+    (match.runId !== null && String(match.runId).includes(q))
   );
 }
 
@@ -112,8 +111,7 @@ const CELL: Record<
     cellClass: 'mt-hero',
     render: (m, ctx) => (
       <>
-        <HeroIcon hero={m.hero} />
-        <span className="mt-hero-name">{heroDisplayName(m.hero)}</span>
+        <span className="mt-hero-name">{runLabel(m)}</span>
         {ctx.deleting.has(m.id) && <span className="mt-deleting">{DELETING_LABEL}</span>}
       </>
     ),
@@ -128,23 +126,9 @@ const CELL: Record<
       );
     },
   },
-  kda: {
-    cellClass: 'mt-mono',
-    render: (m) => {
-      const hasKda = m.kills !== null && m.deaths !== null && m.assists !== null;
-      return hasKda ? `${m.kills} / ${m.deaths} / ${m.assists}` : EMDASH;
-    },
-  },
-  gpm: { cellClass: 'mt-mono', render: (m) => m.gpm ?? EMDASH },
-  xpm: { cellClass: 'mt-mono', render: (m) => m.xpm ?? EMDASH },
-  netWorth: {
-    cellClass: 'mt-mono',
-    render: (m) => (m.netWorth !== null ? m.netWorth.toLocaleString() : EMDASH),
-  },
-  lastHits: { cellClass: 'mt-mono', render: (m) => m.lastHits ?? EMDASH },
+  chapter: { cellClass: 'mt-mode', render: (m) => chapterLabel(m) ?? EMDASH },
+  difficulty: { cellClass: 'mt-mode', render: (m) => difficultyLabel(m.difficulty) ?? EMDASH },
   duration: { cellClass: 'mt-mono', render: (m) => formatDuration(m.durationS) },
-  mode: { cellClass: 'mt-mode', render: (m) => bucketLabelOf(m) },
-  mmr: { cellClass: 'mt-mono', render: (m) => m.mmrDelta ?? EMDASH },
   storage: {
     cellClass: 'mt-storage',
     render: (m) => {
@@ -165,41 +149,6 @@ const ALL_COLUMNS: readonly ColumnDef[] = COLUMN_META.map((meta) => ({
   ...meta,
   ...CELL[meta.key],
 }));
-
-// Hero portrait with graceful fallback: prefers the locally-bundled icon, falls back to the Valve
-// CDN (covers a hero released after the last build), and finally degrades to the plain chip
-// placeholder when there's no hero or nothing loads (e.g. offline / unknown hero).
-function HeroIcon({ hero }: { readonly hero: string | null }): React.JSX.Element {
-  const sources = useMemo(
-    () => [heroIconUrl(hero), heroIconCdnUrl(hero)].filter((u): u is string => u !== null),
-    [hero],
-  );
-  const [srcIndex, setSrcIndex] = useState(0);
-  // Reset to the preferred source when the hero changes (this instance can be reused for a
-  // different row on re-sort/filter). Done as derived-state-during-render, not in a useEffect: an
-  // effect resets AFTER the render commits, so the first post-change render would use the stale
-  // index — briefly fetching the new hero's CDN URL (or flashing the chip) before snapping back to
-  // the bundled icon.
-  const [prevHero, setPrevHero] = useState(hero);
-  if (hero !== prevHero) {
-    setPrevHero(hero);
-    setSrcIndex(0);
-  }
-  const src = sources[srcIndex];
-  if (src === undefined) {
-    return <span className="mt-hero-chip" aria-hidden="true" />;
-  }
-  return (
-    <img
-      className="mt-hero-icon"
-      src={src}
-      alt=""
-      aria-hidden="true"
-      loading="lazy"
-      onError={() => setSrcIndex((i) => i + 1)}
-    />
-  );
-}
 
 // One sortable header cell, shared by the match table and the clips table: the label, and a caret
 // when it is the sorted column.
@@ -468,7 +417,7 @@ function ClipTable(): React.JSX.Element {
   // Reveal is only available inside Electron and only when the clip has a rendered file. The main
   // process re-verifies the path + existence before revealing (see the shell:revealPath handler).
   const canReveal = (clip: Clip): boolean =>
-    typeof window.dotarec?.revealPath === 'function' &&
+    typeof window.ravenrec?.revealPath === 'function' &&
     clip.videoPath !== null &&
     clip.videoPath.trim() !== '';
 
@@ -547,7 +496,7 @@ function ClipTable(): React.JSX.Element {
             // Best-effort: a failed reveal (file vanished between render and click) is a no-op,
             // never an unhandled rejection.
             revealable.forEach(
-              (c) => void window.dotarec?.revealPath(c.videoPath as string).catch(() => {}),
+              (c) => void window.ravenrec?.revealPath(c.videoPath as string).catch(() => {}),
             );
             closeRowMenu();
           };
@@ -756,7 +705,6 @@ export function MatchTable(): React.JSX.Element {
   const selectedMatchId = useLibraryStore((s) => s.selectedMatchId);
   const selectMatch = useLibraryStore((s) => s.selectMatch);
   const toggleStar = useLibraryStore((s) => s.toggleStar);
-  const retryEnrichment = useLibraryStore((s) => s.retryEnrichment);
   const deleteMatch = useLibraryStore((s) => s.deleteMatch);
   const deleteMatches = useLibraryStore((s) => s.deleteMatches);
   const deletingMatchIds = useLibraryStore((s) => s.deletingMatchIds);
@@ -956,12 +904,12 @@ export function MatchTable(): React.JSX.Element {
   // carries a videoPath. The main process additionally verifies the file exists on disk before
   // revealing (see the shell:revealPath handler), so a row whose file was swept is a harmless no-op.
   const canReveal = (match: MatchSummary): boolean =>
-    typeof window.dotarec?.revealPath === 'function' &&
+    typeof window.ravenrec?.revealPath === 'function' &&
     match.videoPath !== null &&
     match.videoPath.trim() !== '';
 
   const copyMatchId = (match: MatchSummary): void => {
-    const id = String(match.dotaMatchId ?? match.id);
+    const id = String(match.runId ?? match.id);
     // writeText can reject async (denied permission / document not focused); swallow it so a
     // failed copy is a silent no-op, not an unhandled rejection. The optional chain also
     // short-circuits the .catch when clipboard is absent (non-secure context).
@@ -1009,8 +957,8 @@ export function MatchTable(): React.JSX.Element {
             <div className="mt-empty-title">No recordings here yet</div>
             <div className="mt-empty-sub">
               {search.trim() !== '' || resultFilter !== 'all'
-                ? 'No matches fit the current filters.'
-                : 'Recordings appear automatically once you play a Dota 2 match with GSI and OBS connected.'}
+                ? 'No runs fit the current filters.'
+                : 'Start a run in Ravenswatch and it is recorded automatically.'}
             </div>
           </div>
         )}
@@ -1180,7 +1128,7 @@ export function MatchTable(): React.JSX.Element {
                       onClick={() => {
                         // Best-effort: a failed reveal (file vanished between render and click) is a
                         // no-op, never an unhandled rejection.
-                        void window.dotarec
+                        void window.ravenrec
                           ?.revealPath(rowMenu.match.videoPath as string)
                           .catch(() => {});
                         closeRowMenu();
@@ -1198,21 +1146,8 @@ export function MatchTable(): React.JSX.Element {
                       closeRowMenu();
                     }}
                   >
-                    Copy match ID
+                    Copy run seed
                   </button>
-                  {canRetryEnrichment(rowMenu.match) && (
-                    <button
-                      type="button"
-                      className="ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        void retryEnrichment(rowMenu.match.id);
-                        closeRowMenu();
-                      }}
-                    >
-                      Retry enrichment
-                    </button>
-                  )}
                   <div className="ctx-sep" role="separator" />
                   {deleteItem}
                 </>
@@ -1249,7 +1184,7 @@ export function MatchTable(): React.JSX.Element {
                       onClick={() => {
                         revealable.forEach(
                           (m) =>
-                            void window.dotarec?.revealPath(m.videoPath as string).catch(() => {}),
+                            void window.ravenrec?.revealPath(m.videoPath as string).catch(() => {}),
                         );
                         closeRowMenu();
                       }}
@@ -1262,12 +1197,12 @@ export function MatchTable(): React.JSX.Element {
                     className="ctx-item"
                     role="menuitem"
                     onClick={() => {
-                      const text = targets.map((m) => String(m.dotaMatchId ?? m.id)).join('\n');
+                      const text = targets.map((m) => String(m.runId ?? m.id)).join('\n');
                       void navigator.clipboard?.writeText(text).catch(() => {});
                       closeRowMenu();
                     }}
                   >
-                    Copy {count} match IDs
+                    Copy {count} run seeds
                   </button>
                   <div className="ctx-sep" role="separator" />
                   {deleteItem}

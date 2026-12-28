@@ -1,4 +1,4 @@
-// Contract for window.dotarec, the host surface the shell exposes to the renderer
+// Contract for window.ravenrec, the host surface the shell exposes to the renderer
 // (implemented in wails-bridge.ts over the Go bindings). A pure type, so the
 // renderer's window typing can reference it without pulling in the runtime.
 
@@ -7,13 +7,7 @@
 // internal/shell's UpdateState mirrors this shape.
 export interface UpdateState {
   readonly status:
-    | 'idle'
-    | 'checking'
-    | 'available'
-    | 'downloading'
-    | 'downloaded'
-    | 'not-available'
-    | 'error';
+    'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'not-available' | 'error';
   // The available/downloaded version (no leading "v"), when known.
   readonly version?: string;
   // 0..100 while status === 'downloading'.
@@ -27,12 +21,12 @@ export interface UpdateState {
   // True when a download or install is being held back because the core isn't responding (down /
   // hung / non-200) — distinct from `recording` so the UI doesn't falsely blame a match.
   readonly unreachable?: boolean;
-  // True when the app is a dry run (dotarec.exe --dry-run), which watches matches without recording
+  // True when the app is a dry run (ravenrec.exe --dry-run), which watches matches without recording
   // them and never updates itself. A dry run has no updater, so this is all its update state says.
   readonly dryRun?: boolean;
 }
 
-export interface DotaRecBridge {
+export interface RavenrecBridge {
   readonly bridgeBase: string;
   readonly healthUrl: string;
   readonly wsUrl: string;

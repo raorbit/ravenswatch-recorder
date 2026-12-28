@@ -5,7 +5,7 @@ import { stopRecording, type BucketCounts, type Status } from '../api/client';
 import { DRY_RUN_MARKER, isDryRun } from '../lib/dry-run';
 import './sidebar.css';
 
-export type SettingsTab = 'recording' | 'gsi' | 'general';
+export type SettingsTab = 'recording' | 'game' | 'general';
 
 interface SidebarProps {
   // Which top-level view is showing, so the SETTINGS group can mark its active
@@ -22,30 +22,17 @@ interface BucketDef {
   // 'accent' badges sit on the red pill (the primary bucket); 'gold' on the gold
   // pill (Clips); 'plain' on the muted dark pill. Mirrors the mockup.
   readonly badge: 'accent' | 'gold' | 'plain';
-  // Shown only once the backend reports a non-zero count, so a library with none doesn't advertise
-  // an empty section (mirroring the Unsorted bucket).
-  readonly optional?: boolean;
 }
 
-// The two prominent buckets (Ranked active style + Unranked) and the compact
-// rows below them, in the mockup's order. Labels come from BUCKET_LABELS (the same map
-// bucketLabelOf uses for the MODE column + search) so a rename lands in one place.
+// The prominent bucket and the compact rows below it. Labels come from BUCKET_LABELS.
 const PRIMARY_BUCKETS: readonly BucketDef[] = [
-  { key: 'ranked', label: BUCKET_LABELS.ranked, badge: 'accent' },
-  { key: 'unranked', label: BUCKET_LABELS.unranked, badge: 'plain' },
+  { key: 'runs', label: BUCKET_LABELS.runs, badge: 'accent' },
 ];
 
 const SECONDARY_BUCKETS: readonly BucketDef[] = [
-  { key: 'turbo', label: BUCKET_LABELS.turbo, badge: 'plain' },
-  { key: 'abilityDraft', label: BUCKET_LABELS.abilityDraft, badge: 'plain' },
-  // Midway games only exist while a seasonal event runs, so the tab appears with the first one.
-  { key: 'event', label: BUCKET_LABELS.event, badge: 'plain', optional: true },
-  // Clips is a permanent tab: always shown (even at 0 clips) so saved clips always have a
-  // visible home. Populated from the clips table (count = ClipRepository total); opening it
-  // lists every saved clip (see MatchTable's ClipTable). Gold badge, like the mockup.
+  { key: 'starred', label: BUCKET_LABELS.starred, badge: 'plain' },
+  // Lists every saved clip (see MatchTable's ClipTable).
   { key: 'clips', label: BUCKET_LABELS.clips, badge: 'gold' },
-  // Manual has no creation UI yet, so it stays gated until a manual recording exists.
-  { key: 'manual', label: BUCKET_LABELS.manual, badge: 'plain', optional: true },
 ];
 
 function countFor(counts: BucketCounts, key: Bucket): number {
@@ -53,7 +40,7 @@ function countFor(counts: BucketCounts, key: Bucket): number {
 }
 
 // Derives the status card's label + state from the live Status. Recording is the
-// loudest state (red pulse); else GSI connectivity drives green/idle; null means
+// loudest state (red pulse); else whether the game runs drives green/idle; null means
 // the core/socket is not yet reporting.
 function deriveStatus(status: Status | null): {
   readonly title: string;
@@ -66,10 +53,10 @@ function deriveStatus(status: Status | null): {
   if (status.recording) {
     return { title: 'RECORDER', text: 'Recording · live', state: 'recording' };
   }
-  if (status.gsiConnected) {
-    return { title: 'RECORDER', text: 'Watching · GSI ok', state: 'watching' };
+  if (status.gameConnected) {
+    return { title: 'RECORDER', text: 'Ready · game running', state: 'watching' };
   }
-  return { title: 'RECORDER', text: 'Idle · no GSI', state: 'idle' };
+  return { title: 'RECORDER', text: 'Idle · game not running', state: 'idle' };
 }
 
 export function Sidebar({
@@ -90,8 +77,8 @@ export function Sidebar({
   const card = deriveStatus(status);
 
   // Manual stop: a two-click confirm guards against an accidental click cutting a live
-  // match in half. First click arms ("Confirm stop?"); second click finalizes. The arm
-  // resets whenever recording ends (here, or via the normal POST_GAME/watchdog path).
+  // run in half. First click arms ("Confirm stop?"); second click finalizes. The arm
+  // resets whenever recording ends (here, or via the normal end of a run path).
   const [confirming, setConfirming] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
@@ -149,14 +136,12 @@ export function Sidebar({
     );
   };
 
-  // Pending / un-enriched recordings live under "Unsorted" — only shown when one
-  // exists, so the sidebar matches the mockup against empty data but still gives
-  // un-enriched rows a home (they are NEVER defaulted into Ranked).
+  // Runs with no result, or not yet, only have a row of their own while there are some.
   const showUnsorted = counts.unsorted > 0;
 
   const settingsItems: readonly { readonly tab: SettingsTab; readonly label: string }[] = [
     { tab: 'recording', label: 'Recording' },
-    { tab: 'gsi', label: 'Game State Integration' },
+    { tab: 'game', label: 'Game' },
     { tab: 'general', label: 'General' },
   ];
 
@@ -176,13 +161,13 @@ export function Sidebar({
           </div>
         )}
         {/* Persists after the recording ends (the core keeps the flag until the next recording
-            arms): during a black match the user is in fullscreen Dota and only sees the app
+            arms): during a black match the user is in the fullscreen game and only sees the app
             afterwards, so a warning gated on 'recording' would never be seen. */}
         {status?.captureBlack === true && (
           <div className="sb-status-warn" role="alert">
             {card.state === 'recording'
-              ? '⚠ Capture looks black — the Dota window isn’t being recorded. Check OBS Game Capture.'
-              : '⚠ The last recording looked black — the Dota window wasn’t captured. Check OBS Game Capture.'}
+              ? '⚠ Capture looks black — the game window isn’t being recorded. Check OBS Game Capture.'
+              : '⚠ The last recording looked black — the game window wasn’t captured. Check OBS Game Capture.'}
           </div>
         )}
         {card.state === 'recording' && (
@@ -218,11 +203,7 @@ export function Sidebar({
           renderBucket({ key: 'unsorted', label: BUCKET_LABELS.unsorted, badge: 'plain' })}
       </div>
 
-      <div className="sb-secondary">
-        {SECONDARY_BUCKETS.filter(
-          (def) => def.optional !== true || countFor(counts, def.key) > 0,
-        ).map(renderBucket)}
-      </div>
+      <div className="sb-secondary">{SECONDARY_BUCKETS.map(renderBucket)}</div>
 
       <div className="sb-group-label sb-group-label-settings">SETTINGS</div>
       <div className="sb-settings">

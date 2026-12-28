@@ -1,23 +1,23 @@
 // Minimal typed client for the local core bridge: REST over fetch plus a
 // WebSocket client with exponential-backoff reconnect.
 //
-// Endpoints resolve from window.dotarec when present (the app's window), falling
+// Endpoints resolve from window.ravenrec when present (the app's window), falling
 // back to the known loopback defaults (a plain browser).
-const DEFAULT_BRIDGE_BASE = 'http://127.0.0.1:3224';
-const DEFAULT_WS_URL = 'ws://127.0.0.1:3224/ws';
+const DEFAULT_BRIDGE_BASE = 'http://127.0.0.1:3244';
+const DEFAULT_WS_URL = 'ws://127.0.0.1:3244/ws';
 
 function bridgeBase(): string {
-  return window.dotarec?.bridgeBase ?? DEFAULT_BRIDGE_BASE;
+  return window.ravenrec?.bridgeBase ?? DEFAULT_BRIDGE_BASE;
 }
 
-// The bridge requires a per-launch shared secret (see internal/bridge). window.dotarec
+// The bridge requires a per-launch shared secret (see internal/bridge). window.ravenrec
 // carries it as `bridgeToken`; REST calls send it as a header and the WebSocket
 // handshake carries it as a query param (handshakes can't set headers). A plain
 // browser has no token, so the bridge refuses it.
-const TOKEN_HEADER = 'X-Dotarec-Token';
+const TOKEN_HEADER = 'X-Ravenrec-Token';
 
 function authHeaders(): Record<string, string> {
-  const token = window.dotarec?.bridgeToken;
+  const token = window.ravenrec?.bridgeToken;
   return token ? { [TOKEN_HEADER]: token } : {};
 }
 
@@ -25,8 +25,8 @@ function authHeaders(): Record<string, string> {
 // keeps a delete.failed frame until such a socket takes it, and sends it the ones kept while none
 // was open. The player's own socket doesn't, so the frame can't be spent on one that can't show it.
 function wsUrl(showsDeleteFailures: boolean): string {
-  const base = window.dotarec?.wsUrl ?? DEFAULT_WS_URL;
-  const token = window.dotarec?.bridgeToken;
+  const base = window.ravenrec?.wsUrl ?? DEFAULT_WS_URL;
+  const token = window.ravenrec?.bridgeToken;
   const params = [
     ...(token ? [`token=${encodeURIComponent(token)}`] : []),
     ...(showsDeleteFailures ? ['deleteFailures=1'] : []),
@@ -37,31 +37,31 @@ function wsUrl(showsDeleteFailures: boolean): string {
 // URL the renderer drops straight into <video src> for playback + seeking.
 // Points at the authed loopback streaming endpoint (GET /matches/{id}/video/stream),
 // which serves the VOD bytes with HTTP Range support. A <video> element can't send
-// the X-Dotarec-Token header, so — exactly like wsUrl() — the token rides the query
+// the X-Ravenrec-Token header, so — exactly like wsUrl() — the token rides the query
 // string (the bridge accepts ?token= on any path).
 export function videoStreamUrl(id: number): string {
   const base = `${bridgeBase()}/matches/${id}/video/stream`;
-  const token = window.dotarec?.bridgeToken;
+  const token = window.ravenrec?.bridgeToken;
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
 // Playback URL for a generated clip's .mp4 (GET /clips/{id}/video/stream). Mirrors
-// videoStreamUrl(): a <video> element can't carry the X-Dotarec-Token header, so the
+// videoStreamUrl(): a <video> element can't carry the X-Ravenrec-Token header, so the
 // token rides the query string (the bridge accepts ?token= on any path).
 export function clipStreamUrl(clipId: number): string {
   const base = `${bridgeBase()}/clips/${clipId}/video/stream`;
-  const token = window.dotarec?.bridgeToken;
+  const token = window.ravenrec?.bridgeToken;
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
 // Thumbnail image URL for a clip (GET /clips/{id}/thumb). Mirrors clipStreamUrl():
-// an <img src> can't carry the X-Dotarec-Token header, so the token rides the
+// an <img src> can't carry the X-Ravenrec-Token header, so the token rides the
 // ?token= query param (the bridge accepts it on any path). The endpoint 404s when
 // the thumbnail isn't rendered yet / the file is gone, so callers should render it
 // through an <img onError> fallback.
 export function clipThumbUrl(clipId: number): string {
   const base = `${bridgeBase()}/clips/${clipId}/thumb`;
-  const token = window.dotarec?.bridgeToken;
+  const token = window.ravenrec?.bridgeToken;
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
@@ -72,10 +72,11 @@ export interface Health {
   readonly schemaVersion: number;
 }
 
-// Wire shape of a `status` frame's payload. Mirrors dev.dotarec.bridge.StatusSnapshot
+// Wire shape of a `status` frame's payload. Mirrors dev.ravenrec.bridge.StatusSnapshot
 // on the core; keep the two in sync.
 export interface StatusSnapshot {
-  readonly gsi: {
+  // The game: connected while it runs and its log is being followed.
+  readonly game: {
     readonly connected: boolean;
     readonly lastFrameAgoMs: number | null;
   };
@@ -125,7 +126,7 @@ export interface Status {
   readonly recording: boolean;
   // True when the current or last recording sampled black — the UI warns so a black VOD is never silent.
   readonly captureBlack: boolean;
-  readonly gsiConnected: boolean;
+  readonly gameConnected: boolean;
   readonly snapshot: StatusSnapshot;
 }
 
@@ -142,7 +143,7 @@ export function toStatus(snapshot: StatusSnapshot): Status {
     matchId: snapshot.fsm.activeMatchId,
     recording: snapshot.obs.recording,
     captureBlack: snapshot.obs.captureBlack,
-    gsiConnected: snapshot.gsi.connected,
+    gameConnected: snapshot.game.connected,
     snapshot,
   };
 }
@@ -152,7 +153,7 @@ export function toStatus(snapshot: StatusSnapshot): Status {
 // verbatim. `id` is a stable UUID used as both the React key and the OBS input-name
 // suffix (never null/empty). `kind` selects the WASAPI capture kind. `target` is the
 // OBS itemValue selecting the device/process (a WASAPI device_id or the literal
-// "default" for output/input; an encoded window string like "::dota2.exe" for
+// "default" for output/input; an encoded window string like "::Ravenswatch.exe" for
 // application); null means "use default". `label` is display-only. `volume` is a
 // 0..100 UI percent (the core maps to an OBS linear multiplier). `muted` mutes it.
 export type AudioSourceKind = 'application' | 'output' | 'input';
@@ -193,7 +194,6 @@ export interface Settings {
   readonly encoder: string;
   readonly retentionCapGb: number;
   readonly videoDir: string;
-  readonly accountId: number | null;
   // Always a non-empty array from the core (a fresh install seeds one default-output
   // source). On PUT it is a FULL-LIST REPLACE: send the complete current array.
   readonly audioSources: AudioSource[];
@@ -206,14 +206,10 @@ export interface Settings {
   // Archive drives recordings are moved onto after recording (tiered storage). Empty =
   // single-drive: everything stays in videoDir under retentionCapGb.
   readonly storageLocations: StorageLocation[];
-  // Auto-clip controls. When `autoClipOnRampage` is on, the core cuts a clip on a
-  // rampage trigger; `clipPaddingSeconds` (1..60) is the lead/trail padding around a
-  // clip's span. Mirrors SettingsStore.Settings.autoClipOnRampage / clipPaddingSeconds.
-  readonly autoClipOnRampage: boolean;
-  readonly clipPaddingSeconds: number;
-  // When true the recorder also captures Hero Demo sessions (a GSI map named "hero_demo*");
-  // off by default so the library only collects real matches.
-  readonly recordDemoMatches: boolean;
+  // The game's install folder, blank to find it through Steam, and the key that marks the moment while
+  // recording, blank for none.
+  readonly gameDir: string;
+  readonly markerHotkey: string;
   // Not a setting, so never sent back. With the encoder on Auto: the hardware encoder token
   // Auto picked and swapped for x264 until the core restarts, because OBS couldn't start
   // recording with it; null otherwise. Saving a different encoder drops the swap.
@@ -241,34 +237,27 @@ export interface StorageUsage {
 }
 
 // A partial update to Settings. Every field is optional so the renderer can PATCH
-// just what changed; the core carries forward any field the patch omits. Because a
-// null/omitted field means "leave unchanged", clearing accountId needs an explicit flag.
+// just what changed; the core carries forward any field the patch omits.
 // autoEncoderFallbackFrom is the core's to report, not a setting, so it is never patched.
-export type SettingsPatch = Partial<Omit<Settings, 'autoEncoderFallbackFrom'>> & {
-  readonly clearAccountId?: boolean;
-};
+export type SettingsPatch = Partial<Omit<Settings, 'autoEncoderFallbackFrom'>>;
 
-// Full row as the core's dev.dotarec.data.MatchSummary record serializes it.
+// Full row as the core's dev.ravenrec.data.MatchSummary record serializes it.
 // Nullable columns are `| null` to mirror SQLite NULLs. The list endpoint returns
 // this contract; identity is the numeric `id`.
 export interface MatchSummary {
   readonly id: number;
-  readonly dotaMatchId: number | null;
+  readonly runId: number | null;
   readonly recordKind: string;
   readonly enrichmentState: string;
   readonly hero: string | null;
-  readonly kills: number | null;
-  readonly deaths: number | null;
-  readonly assists: number | null;
-  readonly gpm: number | null;
-  readonly xpm: number | null;
-  readonly netWorth: number | null;
-  readonly lastHits: number | null;
+  // Null for a hero nobody has named; heroSlot is then what there is to call it by.
+  readonly heroName: string | null;
+  readonly heroSlot: number | null;
   readonly result: string | null;
-  readonly lobbyType: number | null;
-  readonly gameMode: number | null;
-  readonly rankTier: number | null;
-  readonly mmrDelta: number | null;
+  readonly difficulty: number | null;
+  // The last chapter reached.
+  readonly levelName: string | null;
+  readonly chapter: number | null;
   readonly durationS: number | null;
   readonly playedAt: number | null;
   readonly videoPath: string | null;
@@ -398,7 +387,10 @@ const DELETE_TIMEOUT_MS = 10 * 60_000;
 // Sends a delete. Resolves null when the core has no such row (404): it is gone already, deleted
 // from another window or swept by retention, which is what the delete asked for. A timeout rejects
 // with an Error named TimeoutError.
-async function deleteRequest(path: string, headers: Record<string, string>): Promise<Response | null> {
+async function deleteRequest(
+  path: string,
+  headers: Record<string, string>,
+): Promise<Response | null> {
   let res: Response;
   try {
     res = await fetch(`${bridgeBase()}${path}`, {
@@ -433,7 +425,7 @@ export function fetchHealth(): Promise<Health> {
 // the primary live feed; this is for views that mount independently of the socket
 // or want an immediate value before the first frame arrives. Runs through the
 // same guard as the WS path so a malformed body rejects instead of flowing a
-// mistyped object into toStatus/GsiSettings.
+// mistyped object into toStatus.
 export async function fetchStatus(): Promise<StatusSnapshot> {
   const raw = await getJson<unknown>('/status');
   const snapshot = parseStatusSnapshot(raw);
@@ -451,9 +443,7 @@ export interface StopRecordingResult {
 
 // Manually force-finalizes the in-flight recording (POST /recording/stop): capture
 // thumbnail, stop OBS, persist the match row + buffered markers, reset to IDLE — the
-// same path the GSI-silence watchdog uses. The user's escape hatch for a match that
-// never sent POST_GAME (bot/custom/abandoned), where the recorder would otherwise stay
-// stuck in RECORDING. Also stops an OBS output the recorder lost track of (a finalize
+// same path the end of a run takes. The rest of the run isn't recorded; the next run is. Also stops an OBS output the recorder lost track of (a finalize
 // whose StopRecord failed while OBS kept writing) — that too reports wasRecording=true.
 // Idempotent server-side: a no-op when nothing is recording.
 export function stopRecording(): Promise<StopRecordingResult> {
@@ -470,7 +460,7 @@ export function fetchStorageUsage(): Promise<StorageUsage> {
   return getJson<StorageUsage>('/storage/usage');
 }
 
-// A single polled screenshot of the OBS "Dota" scene. `dataUri` is a ready-to-use
+// A single polled screenshot of the OBS scene. `dataUri` is a ready-to-use
 // `data:image/jpeg;base64,…` URI on success, or null on every degrade path (OBS down,
 // connection failed, or screenshot failure). The endpoint always returns HTTP 200, so
 // the renderer just shows the image or a placeholder.
@@ -506,50 +496,29 @@ export function updateSettings(patch: SettingsPatch): Promise<Settings> {
   return putJson<SettingsPatch, Settings>('/settings', patch);
 }
 
-// POST /setup/gsi/install — whether the cfg was auto-written, and the path it went
-// to. installed=false (null paths) means Dota could not be found.
-export interface GsiInstallResult {
-  readonly installed: boolean;
-  readonly dotaDir: string | null;
-  readonly cfgPath: string | null;
+// A hero as the save counts it. `slot` is null until a recorded run used it.
+export interface HeroInfo {
+  readonly id: string;
+  readonly name: string | null;
+  readonly slot: number | null;
+  readonly runs: number;
+  readonly wins: number;
+  readonly losses: number;
 }
 
-// POST /setup/gsi/install-manual — the cfg body to drop in by hand when auto-install
-// can't find Dota. `targetDir` is the gamestate_integration folder when known, else null.
-export interface GsiManualInstructions {
-  readonly cfgFileName: string;
-  readonly cfgBody: string;
-  readonly targetDir: string | null;
+// GET /game — the folder being followed (null while the game isn't found) and the save's heroes.
+export interface GameInfo {
+  readonly dir: string | null;
+  readonly heroes: readonly HeroInfo[];
 }
 
-// GET /setup/gsi — the address the GSI cfg points Dota at (e.g. "http://127.0.0.1:3223/gsi"),
-// exactly as the cfg carries it. Read-only: unlike the manual instructions it mints no token.
-export interface GsiInfo {
-  readonly listenerUri: string;
+export function fetchGame(): Promise<GameInfo> {
+  return getJson<GameInfo>('/game');
 }
 
-// The Steam launch option that activates GSI cfg loading (a constant, shown without a round-trip).
-export const GSI_LAUNCH_OPTION = '-gamestateintegration';
-
-// Reads the GSI listener address from the core, so the setup panel never keeps a port of its own:
-// the core's port differs from 0.1.x's while the two coexist and changes again at cut-over.
-export async function fetchGsiInfo(): Promise<GsiInfo> {
-  const raw = await getJson<unknown>('/setup/gsi');
-  if (!isRecord(raw) || typeof raw.listenerUri !== 'string' || raw.listenerUri.trim() === '') {
-    throw new Error('malformed /setup/gsi payload');
-  }
-  return { listenerUri: raw.listenerUri };
-}
-
-// Auto-installs the GSI cfg into the discovered Dota tree (mints the auth token on
-// first run). installed=false means Dota wasn't found — fall back to manual.
-export function installGsi(): Promise<GsiInstallResult> {
-  return postJson<GsiInstallResult>('/setup/gsi/install');
-}
-
-// Fetches the cfg body + target path for a manual install.
-export function fetchGsiManualInstructions(): Promise<GsiManualInstructions> {
-  return postJson<GsiManualInstructions>('/setup/gsi/install-manual');
+// Names a hero in every recording (PUT /heroes/{id}); a blank name takes it away again.
+export function nameHero(id: string, name: string): Promise<GameInfo> {
+  return putJson<{ name: string }, GameInfo>(`/heroes/${id}`, { name });
 }
 
 export function fetchMatches(): Promise<MatchSummary[]> {
@@ -558,28 +527,24 @@ export function fetchMatches(): Promise<MatchSummary[]> {
 
 // --- match detail / markers / pauses / buckets (data-layer endpoints) -------
 
-// Full row as the core's dev.dotarec.data.MatchSummary record serializes it (every
+// Full row as the core's dev.ravenrec.data.MatchSummary record serializes it (every
 // matches column). Distinct from the list-card `MatchSummary` above, which is the
 // trimmed shape an earlier step sketched for the browse grid. Nullable columns are
 // `| null` to mirror SQLite NULLs. `videoPath` is null once retention prunes the row.
 export interface MatchDetail {
   readonly id: number;
-  readonly dotaMatchId: number | null;
+  readonly runId: number | null;
   readonly recordKind: string;
   readonly enrichmentState: string;
   readonly hero: string | null;
-  readonly kills: number | null;
-  readonly deaths: number | null;
-  readonly assists: number | null;
-  readonly gpm: number | null;
-  readonly xpm: number | null;
-  readonly netWorth: number | null;
-  readonly lastHits: number | null;
+  // Null for a hero nobody has named; heroSlot is then what there is to call it by.
+  readonly heroName: string | null;
+  readonly heroSlot: number | null;
   readonly result: string | null;
-  readonly lobbyType: number | null;
-  readonly gameMode: number | null;
-  readonly rankTier: number | null;
-  readonly mmrDelta: number | null;
+  readonly difficulty: number | null;
+  // The last chapter reached.
+  readonly levelName: string | null;
+  readonly chapter: number | null;
   readonly durationS: number | null;
   // Wall-clock epoch millis when recording started — the anchor the player uses to
   // convert pause spans (also wall-clock epoch millis) into video offsets. Null on
@@ -595,7 +560,7 @@ export interface MatchDetail {
 
 // A timeline annotation pinned to a position in the recorded video. `videoOffsetS`
 // is seconds from the start of the .mp4 (what the player seeks to); `gameClock` is
-// the in-game clock (nullable); `source` is 'gsi' (live) or 'replay' (enriched).
+// the in-game clock (nullable); `source` is 'log' or 'hotkey'.
 export interface Marker {
   readonly id: number;
   readonly matchId: number;
@@ -616,9 +581,9 @@ export interface PauseSpan {
 }
 
 // A saved clip cut from a parent match's VOD. FROZEN wire shape, serialized
-// identically by the core's dev.dotarec.data.ClipRow record and here — field
-// names/order match the record. `kind` is 'auto' (rampage/etc.) or 'manual';
-// `triggerReason` is the auto trigger (e.g. 'rampage'), null for manual. Offsets
+// identically by the core's dev.ravenrec.data.ClipRow record and here — field
+// names/order match the record. `kind` is 'auto' or 'manual';
+// `triggerReason` is the auto trigger, null for manual. Offsets
 // are seconds into the parent VOD. `videoPath`/`thumbPath`/`fileSizeBytes` are null
 // until the clip is generated. `status` walks 'pending' → 'generating' → 'ready'
 // (or 'failed', with `error` set).
@@ -641,16 +606,12 @@ export interface Clip {
   readonly starred: boolean;
 }
 
-// GET /buckets/counts — one count per library bucket. Always all eight keys.
+// GET /buckets/counts — one count per library bucket. Every key is always there.
 export interface BucketCounts {
-  readonly ranked: number;
-  readonly unranked: number;
-  readonly turbo: number;
-  readonly abilityDraft: number;
-  readonly event: number;
-  readonly manual: number;
-  readonly clips: number;
+  readonly runs: number;
+  readonly starred: number;
   readonly unsorted: number;
+  readonly clips: number;
 }
 
 export function fetchMatch(id: number): Promise<MatchDetail> {
@@ -704,13 +665,6 @@ export async function deleteClip(clipId: number): Promise<ClipDeleteOutcome> {
 // Toggles the star on a match (PATCH /matches/{id}) and returns the updated row.
 export function setStarred(id: number, starred: boolean): Promise<MatchDetail> {
   return patchJson<{ starred: boolean }, MatchDetail>(`/matches/${id}`, { starred });
-}
-
-// Re-queues a match the core gave up enriching (POST /matches/{id}/enrich) and returns the row,
-// `pending` again. The core retries at once; the outcome arrives as a match.enriched or
-// match.enrichFailed frame, which reloads the list like any other.
-export function retryEnrichment(id: number): Promise<MatchDetail> {
-  return postJson<MatchDetail>(`/matches/${id}/enrich`);
 }
 
 // Toggles the star on a clip (PATCH /clips/{id}) and returns the updated clip. A starred clip is
@@ -845,17 +799,16 @@ function isNullableNumber(v: unknown): v is number | null | undefined {
   return v === null || v === undefined || typeof v === 'number';
 }
 
-// Validate a `status` frame's payload against the exact fields the renderer reads: gsi.{connected,
+// Validate a `status` frame's payload against the exact fields the renderer reads: game.{connected,
 // lastFrameAgoMs}, obs.{connected,sceneActive,recording}, fsm.{state,activeMatchId}. Returns a
 // normalized StatusSnapshot on success, else null (a malformed frame is dropped, not force-cast into a
-// crash). The two nullable-number fields are normalized undefined -> null: GsiSettings does arithmetic
-// on lastFrameAgoMs and toStatus/library read activeMatchId, so a bare `undefined` slipping through
+// crash). The two nullable-number fields are normalized undefined -> null: toStatus/library read activeMatchId, so a bare `undefined` slipping through
 // would surface as NaN / a wrong id rather than the intended null.
 function parseStatusSnapshot(payload: unknown): StatusSnapshot | null {
   if (!isRecord(payload)) return null;
-  const { gsi, obs, fsm } = payload;
-  if (!isRecord(gsi) || !isRecord(obs) || !isRecord(fsm)) return null;
-  if (typeof gsi.connected !== 'boolean' || !isNullableNumber(gsi.lastFrameAgoMs)) return null;
+  const { game, obs, fsm } = payload;
+  if (!isRecord(game) || !isRecord(obs) || !isRecord(fsm)) return null;
+  if (typeof game.connected !== 'boolean' || !isNullableNumber(game.lastFrameAgoMs)) return null;
   if (
     typeof obs.connected !== 'boolean' ||
     typeof obs.sceneActive !== 'boolean' ||
@@ -870,7 +823,7 @@ function parseStatusSnapshot(payload: unknown): StatusSnapshot | null {
   // wanted likewise: a core predating on-demand OBS ran it always, so its absence reads as wanted.
   const wanted = typeof obs.wanted === 'boolean' ? obs.wanted : true;
   return {
-    gsi: { connected: gsi.connected, lastFrameAgoMs: gsi.lastFrameAgoMs ?? null },
+    game: { connected: game.connected, lastFrameAgoMs: game.lastFrameAgoMs ?? null },
     obs: {
       connected: obs.connected,
       sceneActive: obs.sceneActive,
@@ -917,10 +870,7 @@ function parseLowDiskStatus(storage: unknown): LowDiskStatus | null {
 // frame is dropped.
 function parseClipEvent(type: ClipEventType, payload: unknown): ClipEvent | null {
   if (!isRecord(payload) || typeof payload.parentMatchId !== 'number') return null;
-  if (
-    (type === 'clip.progress' || type === 'clip.deleted') &&
-    typeof payload.clipId !== 'number'
-  ) {
+  if ((type === 'clip.progress' || type === 'clip.deleted') && typeof payload.clipId !== 'number') {
     return null;
   }
   if (type === 'clip.progress' && typeof payload.percent !== 'number') {

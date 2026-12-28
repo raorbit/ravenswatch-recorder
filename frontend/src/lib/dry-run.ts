@@ -1,4 +1,4 @@
-// The dry-run marker in the window's status card. A dry run (dotarec.exe --dry-run) watches matches
+// The dry-run marker in the window's status card. A dry run (ravenrec.exe --dry-run) watches matches
 // without ever starting OBS, and a later plain launch only brings its window up, so the window has to
 // say it isn't recording where the user looks first, not only in Settings. Kept React-free so it
 // unit-tests in plain Node (see dry-run.test.ts).

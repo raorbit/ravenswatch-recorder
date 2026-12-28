@@ -3,12 +3,9 @@ import type { DriveUsage, StorageUsage } from '../../../api/client';
 import {
   CAP_MAX_GB,
   CAP_MIN_GB,
-  PADDING_MAX_S,
-  PADDING_MIN_S,
   allowedBytes,
   capExceedsDrive,
   clampCapGb,
-  clampPadding,
   fmtSize,
   fmtSizesTogether,
   storageSummary,
@@ -42,24 +39,6 @@ describe('clampCapGb', () => {
     expect(clampCapGb(CAP_MAX_GB + 1)).toBe(CAP_MAX_GB);
     expect(clampCapGb(9999999999)).toBe(CAP_MAX_GB);
     expect(clampCapGb(1e300)).toBe(CAP_MAX_GB);
-  });
-});
-
-describe('clampPadding', () => {
-  it('snaps a blank/NaN/below-min field up to the floor', () => {
-    expect(clampPadding(Number(''))).toBe(PADDING_MIN_S);
-    expect(clampPadding(NaN)).toBe(PADDING_MIN_S);
-    expect(clampPadding(0)).toBe(PADDING_MIN_S);
-  });
-
-  it('clamps a value past the ceiling down to the max', () => {
-    expect(clampPadding(PADDING_MAX_S + 1)).toBe(PADDING_MAX_S);
-    expect(clampPadding(1000)).toBe(PADDING_MAX_S);
-  });
-
-  it('rounds a fractional in-range value', () => {
-    expect(clampPadding(8.4)).toBe(8);
-    expect(clampPadding(8.6)).toBe(9);
   });
 });
 

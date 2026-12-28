@@ -8,16 +8,8 @@ import {
   type StorageLocation,
 } from '../../api/client';
 import type { StatusSnapshot } from '../../api/client';
-import { buildAccountPatch } from '../../lib/account-patch';
 import { obsJustConnected, recorderStatusLabel } from '../../lib/recorder-status';
-import {
-  PADDING_MAX_S,
-  PADDING_MIN_S,
-  RES_PRESETS,
-  clampCapGb,
-  clampPadding,
-  withStoredOption,
-} from './recording/settings-helpers';
+import { RES_PRESETS, clampCapGb, withStoredOption } from './recording/settings-helpers';
 import type { SaveState } from './recording/settings-helpers';
 import { useAudioInputs } from './recording/useAudioInputs';
 import { useScenePreview } from './recording/useScenePreview';
@@ -47,12 +39,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
   const [resolution, setResolution] = useState('');
   const [videoDir, setVideoDir] = useState('');
   const [retentionGb, setRetentionGb] = useState(50);
-  const [accountId, setAccountId] = useState('');
-  // Whether the user edited the Account ID field this session. The core auto-captures
-  // the id from GSI after this form loads, so an untouched (still-stale) field must be
-  // left out of the PUT — otherwise an unrelated save would clobber the captured id.
-  // Reset on load and after each save; see buildAccountPatch.
-  const [accountTouched, setAccountTouched] = useState(false);
 
   // Archive drives (tiered storage). The live per-drive disk usage that backs the
   // free/total readout + the cap-exceeds-drive warning lives in useStorageUsage.
@@ -64,14 +50,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
   const [quality, setQuality] = useState('Stream');
   const [recFormat, setRecFormat] = useState('hybrid_mp4');
   const [encoderChoice, setEncoderChoice] = useState('auto');
-
-  // Auto-clip controls. autoClipOnRampage gates the rampage clipper; clipPaddingSeconds
-  // is the lead/trail padding (clamped to [1,60] on blur/save like the storage caps).
-  const [autoClipOnRampage, setAutoClipOnRampage] = useState(false);
-  const [clipPaddingSeconds, setClipPaddingSeconds] = useState(8);
-
-  // Whether Hero Demo sessions are recorded too. Off by default (real matches only).
-  const [recordDemoMatches, setRecordDemoMatches] = useState(false);
 
   // The editable audio-source list. The core seeds it (we never synthesize a default
   // here); the per-kind picker-options cache lives in useAudioInputs.
@@ -110,17 +88,12 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
         setResolution(s.resolution);
         setVideoDir(s.videoDir);
         setRetentionGb(s.retentionCapGb);
-        setAccountId(s.accountId !== null ? String(s.accountId) : '');
-        setAccountTouched(false);
         setStorageLocations(s.storageLocations);
         setAudioSources(s.audioSources);
         setFps(s.fps);
         setQuality(s.quality);
         setRecFormat(s.format);
         setEncoderChoice(s.encoder ? s.encoder : 'auto');
-        setAutoClipOnRampage(s.autoClipOnRampage);
-        setClipPaddingSeconds(s.clipPaddingSeconds);
-        setRecordDemoMatches(s.recordDemoMatches);
         setLoadState('ready');
         // Ordering matters: settings load first, THEN prime the audio-input kinds.
         primeAll();
@@ -141,14 +114,10 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
     (resolution !== settings.resolution ||
       videoDir.trim() !== settings.videoDir ||
       retentionGb !== settings.retentionCapGb ||
-      accountId.trim() !== (settings.accountId !== null ? String(settings.accountId) : '') ||
       fps !== settings.fps ||
       quality !== settings.quality ||
       recFormat !== settings.format ||
       (encoderChoice === 'auto' ? '' : encoderChoice) !== settings.encoder ||
-      autoClipOnRampage !== settings.autoClipOnRampage ||
-      clipPaddingSeconds !== settings.clipPaddingSeconds ||
-      recordDemoMatches !== settings.recordDemoMatches ||
       JSON.stringify(audioSources) !== JSON.stringify(settings.audioSources) ||
       JSON.stringify(storageLocations) !== JSON.stringify(settings.storageLocations));
 
@@ -158,7 +127,7 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
     settings !== null && videoDir.trim() !== '' && videoDir.trim() !== settings.videoDir;
 
   const onBrowse = async (): Promise<void> => {
-    const picked = await window.dotarec?.selectFolder();
+    const picked = await window.ravenrec?.selectFolder();
     if (picked) {
       setVideoDir(picked);
       setSaveState('idle');
@@ -250,7 +219,7 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
   };
 
   const onBrowseDrive = async (i: number): Promise<void> => {
-    const picked = await window.dotarec?.selectFolder();
+    const picked = await window.ravenrec?.selectFolder();
     if (picked) {
       const edited = storageLocations[i];
       setStorageLocations((prev) => prev.map((d, idx) => (idx === i ? { ...d, path: picked } : d)));
@@ -289,22 +258,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
       return;
     }
 
-    // A Dota account id is a 32-bit number (<=10 digits). The field strips non-digits but
-    // doesn't bound length, so a long paste (e.g. a 17-digit SteamID64) coerces through
-    // Number() to an imprecise float and would persist a WRONG id — silently mis-tagging
-    // every death/kill. Reject anything that isn't a safe integer of sane length before we
-    // build the patch, instead of letting the corrupted value round-trip. Only the value
-    // the user actually typed is sent (see buildAccountPatch), so only validate that.
-    const trimmedAccount = accountId.trim();
-    if (accountTouched && trimmedAccount !== '') {
-      const parsedAccount = Number(trimmedAccount);
-      if (trimmedAccount.length > 10 || !Number.isSafeInteger(parsedAccount)) {
-        setError('Account ID looks invalid — enter your numeric Dota account ID, not a SteamID64.');
-        setSaveState('error');
-        return;
-      }
-    }
-
     setSaveState('saving');
     setError(null);
 
@@ -314,15 +267,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
       // Clamp to a positive integer: a cleared Max-storage field is Number('')===0, and the
       // core now 400s on <=0 — guard it client-side so we never send a non-positive cap.
       retentionCapGb: clampCapGb(retentionGb),
-      // Only carry the account id when the user actually edited the field this session.
-      // An untouched field is omitted so an unrelated save can't clobber the id the core
-      // auto-captured from GSI after this form loaded (which would break tagging until a
-      // core restart, since SettingsController latches accountCaptureDone).
-      ...buildAccountPatch({
-        touched: accountTouched,
-        value: accountId,
-        baseline: settings?.accountId ?? null,
-      }),
       // FULL-LIST REPLACE: always send the complete current array.
       audioSources,
       // FULL-LIST REPLACE too. All rows are validated non-blank above; clamp each cap to a
@@ -333,11 +277,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
       format: recFormat,
       // 'auto' <-> '' (blank): the blank sentinel re-arms the GPU probe on the next boot.
       encoder: encoderChoice === 'auto' ? '' : encoderChoice,
-      autoClipOnRampage,
-      // Clamp to [1,60]: a cleared field reads as 0; the core clamps too, but clamping here
-      // keeps the UI honest about the value that will take effect.
-      clipPaddingSeconds: clampPadding(clipPaddingSeconds),
-      recordDemoMatches,
     };
 
     try {
@@ -346,17 +285,12 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
       setResolution(updated.resolution);
       setVideoDir(updated.videoDir);
       setRetentionGb(updated.retentionCapGb);
-      setAccountId(updated.accountId !== null ? String(updated.accountId) : '');
-      setAccountTouched(false);
       setStorageLocations(updated.storageLocations);
       setAudioSources(updated.audioSources);
       setFps(updated.fps);
       setQuality(updated.quality);
       setRecFormat(updated.format);
       setEncoderChoice(updated.encoder ? updated.encoder : 'auto');
-      setAutoClipOnRampage(updated.autoClipOnRampage);
-      setClipPaddingSeconds(updated.clipPaddingSeconds);
-      setRecordDemoMatches(updated.recordDemoMatches);
       setSaveState('saved');
       // Stat any newly added drive so its free/total + warning appear right after saving.
       refreshUsage();
@@ -428,36 +362,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
             </div>
           </section>
 
-          <section className="rec-card">
-            <h3 className="rec-sec">Capture</h3>
-            <div className="rec-row">
-              <div className="rec-rowlabel">
-                <span className="rec-label" id="rec-demo-label">
-                  Record demo matches
-                </span>
-                <p className="rec-desc">
-                  Also record Hero Demo sessions, not just real matches.
-                </p>
-              </div>
-              <div className="rec-control">
-                <button
-                  type="button"
-                  className="rec-switch"
-                  role="switch"
-                  aria-checked={recordDemoMatches}
-                  aria-labelledby="rec-demo-label"
-                  data-on={recordDemoMatches ? 'true' : 'false'}
-                  onClick={() => {
-                    setRecordDemoMatches((v) => !v);
-                    setSaveState('idle');
-                  }}
-                >
-                  <span className="rec-switch-knob" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          </section>
-
           <VideoSection
             encoderChoice={encoderChoice}
             setEncoderChoice={setEncoderChoice}
@@ -471,66 +375,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
             setRecFormat={setRecFormat}
             setSaveState={setSaveState}
           />
-
-          <section className="rec-card">
-            <h3 className="rec-sec">Auto-clip</h3>
-            <div className="rec-row">
-              <div className="rec-rowlabel">
-                <span className="rec-label" id="rec-autoclip-label">
-                  Auto-clip on rampage
-                </span>
-                <p className="rec-desc">
-                  Automatically cut a short clip whenever you get a rampage.
-                </p>
-              </div>
-              <div className="rec-control">
-                <button
-                  type="button"
-                  className="rec-switch"
-                  role="switch"
-                  aria-checked={autoClipOnRampage}
-                  aria-labelledby="rec-autoclip-label"
-                  data-on={autoClipOnRampage ? 'true' : 'false'}
-                  onClick={() => {
-                    setAutoClipOnRampage((v) => !v);
-                    setSaveState('idle');
-                  }}
-                >
-                  <span className="rec-switch-knob" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-            <div className="rec-row">
-              <div className="rec-rowlabel">
-                <label className="rec-label" htmlFor="rec-clip-padding">
-                  Clip padding
-                </label>
-                <p className="rec-desc">Seconds of lead-in and trail kept around each auto-clip.</p>
-              </div>
-              <div className="rec-control rec-capfield">
-                <input
-                  id="rec-clip-padding"
-                  className="rec-input rec-capinput"
-                  type="number"
-                  min={PADDING_MIN_S}
-                  max={PADDING_MAX_S}
-                  step={1}
-                  value={clipPaddingSeconds}
-                  onChange={(e) => {
-                    // Keep the raw value while typing (so the field can be cleared and
-                    // retyped); NaN is held as 0 and clamped to [1,60] on blur/save.
-                    const v = Number(e.target.value);
-                    setClipPaddingSeconds(Number.isFinite(v) ? v : 0);
-                    setSaveState('idle');
-                  }}
-                  // Reflect a sensible value once the user leaves the field: a cleared/
-                  // out-of-range value snaps into [1,60] rather than persisting (and sending) it.
-                  onBlur={() => setClipPaddingSeconds((v) => clampPadding(v))}
-                />
-                <span className="rec-capunit">s</span>
-              </div>
-            </div>
-          </section>
 
           <StorageSection
             videoDir={videoDir}
@@ -564,36 +408,6 @@ export function RecordingSettings({ obs }: RecordingSettingsProps): React.JSX.El
             setVolume={setVolume}
             toggleMute={toggleMute}
           />
-
-          <section className="rec-card">
-            <h3 className="rec-sec">Account</h3>
-            <div className="rec-row">
-              <div className="rec-rowlabel">
-                <label className="rec-label" htmlFor="rec-account">
-                  Account ID
-                  <span className="rec-badge rec-badge-muted">from GSI</span>
-                </label>
-                <p className="rec-desc">Tags your own deaths and kills. Auto-captured.</p>
-              </div>
-              <div className="rec-control">
-                <input
-                  id="rec-account"
-                  className="rec-input"
-                  type="text"
-                  inputMode="numeric"
-                  value={accountId}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="auto-filled from your first match"
-                  onChange={(e) => {
-                    setAccountId(e.target.value.replace(/\D/g, ''));
-                    setAccountTouched(true);
-                    setSaveState('idle');
-                  }}
-                />
-              </div>
-            </div>
-          </section>
 
           {error !== null && (
             <p className="rec-error" role="alert">

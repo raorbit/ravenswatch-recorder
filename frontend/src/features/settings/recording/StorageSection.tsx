@@ -55,7 +55,7 @@ export function StorageSection({
             value={videoDir}
             autoComplete="off"
             spellCheck={false}
-            placeholder="C:\Users\you\Videos\dota-recorder"
+            placeholder="C:\Users\you\Videos\ravenswatch-recorder"
             onChange={(e) => {
               setVideoDir(e.target.value);
               setSaveState('idle');

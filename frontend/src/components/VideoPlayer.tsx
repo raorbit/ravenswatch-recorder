@@ -12,8 +12,7 @@ import {
   videoStreamUrl,
   StatusSocket,
 } from '../api/client';
-import { bucketLabelOf } from '../store/buckets';
-import { heroDisplayName } from '../data/heroes';
+import { chapterLabel, runLabel } from '../data/runs';
 import { clipLabel } from '../lib/clip-format';
 import { markerSeekTarget, shouldShowVodOverlay } from '../lib/marker-overlay';
 import { SPACE_OWNING_TARGETS, shouldSpaceTogglePlayback } from '../lib/playback-hotkeys';
@@ -43,32 +42,14 @@ interface VideoPlayerProps {
   readonly clipPlayToken?: number;
 }
 
-// Core marker `type` values are kill/death/assist/roshan, but the scrubber CSS
-// keys are death/kill/fight/roshan (video-player.css). Map type → data-kind so
-// every marker — including unknown/future replay types — renders a visible bar.
-function markerKind(type: string): 'death' | 'kill' | 'fight' | 'roshan' {
-  switch (type) {
-    case 'death':
-      return 'death'; // red   --loss
-    case 'kill':
-      return 'kill'; // green  --win
-    case 'roshan':
-      return 'roshan'; // blue  --marker-blue
-    case 'assist':
-      return 'fight'; // gold   --gold (assist → fight bucket)
-    default:
-      return 'fight'; // unknown/future types get the neutral gold bar
-  }
+// The marker's data-kind, for its colour in video-player.css. A type the core adds later still shows.
+function markerKind(type: string): 'chapter' | 'manual' {
+  return type === 'chapter' ? 'chapter' : 'manual';
 }
 
-// gameClock is in-game clock seconds (nullable, can be negative pre-horn / during
-// a pause). Render as mm:ss; the sign is preserved for negative clocks.
-function formatClock(seconds: number): string {
-  const sign = seconds < 0 ? '-' : '';
-  const abs = Math.abs(Math.trunc(seconds));
-  const mm = Math.floor(abs / 60);
-  const ss = abs % 60;
-  return `${sign}${mm}:${String(ss).padStart(2, '0')}`;
+function markerTitle(marker: Marker): string {
+  const name = marker.label ?? (marker.type === 'manual' ? 'Marker' : marker.type);
+  return `${name} · ${fmtPlayTime(marker.videoOffsetS)}`;
 }
 
 function clamp01(v: number): number {
@@ -458,8 +439,8 @@ export function VideoPlayer({
   }, []);
 
   const caption = match
-    ? `${heroDisplayName(match.hero)} · ${bucketLabelOf(match)}`
-    : 'Storm Spirit · Mid · 38:12';
+    ? [runLabel(match), chapterLabel(match)].filter((part) => part !== null).join(' · ')
+    : 'Select a run to play';
 
   // Seek the <video> to a marker's video offset. Harmless no-op on an empty /
   // seeded video element (no src, no duration) thanks to the try/catch + finite
@@ -732,10 +713,8 @@ export function VideoPlayer({
   // that can disagree); falls back to the DB duration before metadata loads / on a no-file row.
   const readoutDur = mediaDurationS ?? dur;
   // Markers, pause spans, and the clip-range overlay must all align with the PLAYHEAD, which moves on
-  // the loaded media's real duration. The DB durationS can disagree — notably, enrichment overwrites
-  // it with the OpenDota IN-GAME length, which is shorter than the VIDEO (the recording also spans
-  // draft / pre-game / post-game). Positioning on durationS drifts every marker rightward and
-  // overflows any past the in-game end. So position on the media duration; fall back to durationS only
+  // the loaded media's real duration.
+  // The DB durationS can disagree. So position on the media duration; fall back to durationS only
   // before metadata loads / on a no-file row (marker.videoOffsetS is already in the video timebase).
   const scrubDur = mediaDurationS ?? dur;
   // Place bars whenever we have a usable positive duration (media if loaded, else the DB value);
@@ -747,10 +726,6 @@ export function VideoPlayer({
   // marker-click would seek to the clip end. Gate the overlay + marker seek on being over the VOD,
   // mirroring the canClip guard; hide the bars during clip playback rather than mispositioning them.
   const showVodOverlay = shouldShowVodOverlay(canPosition, activeClipId);
-  // Assist markers are hidden from the scrub bar: a teamfight racks up many assists, which clutter
-  // the timeline and bury the kill/death moments that matter. They're still tagged + stored and
-  // counted in KDA — just not drawn here.
-  const visibleMarkers = markers.filter((m) => m.type !== 'assist');
 
   // Clip controls (scissors + range handles) only make sense over a real, playable
   // VOD — disabled on a seeded / pruned no-file row.
@@ -783,7 +758,7 @@ export function VideoPlayer({
       {/* Real VOD behind the chrome. videoUrl points at the authed loopback range
           stream (GET /matches/{id}/video/stream) — a plain http(s) media load that
           Chromium can seek; the bridge token rides the ?token= query param since a
-          <video> element can't set the X-Dotarec-Token header.
+          <video> element can't set the X-Ravenrec-Token header.
           src omitted when videoUrl is null (not fetched, or seeded/pruned no-file):
           an empty media element over which markers + scrubber still render. */}
       <video
@@ -857,7 +832,7 @@ export function VideoPlayer({
               );
             })}
           {showVodOverlay &&
-            visibleMarkers.map((m) => {
+            markers.map((m) => {
               const offset = m.videoOffsetS;
               // Defensive: Marker.videoOffsetS is typed non-null, but skip a
               // malformed null/NaN offset rather than position it at NaN%.
@@ -865,11 +840,7 @@ export function VideoPlayer({
               // Clamp to [0,100]%: offsets past the recorded end pin to the right
               // edge instead of overflowing the scrubber.
               const pct = Math.min(100, Math.max(0, (offset / scrubDur) * 100));
-              const title = `${m.type}${
-                m.gameClock != null && Number.isFinite(m.gameClock)
-                  ? ` · ${formatClock(m.gameClock)}`
-                  : ''
-              }`;
+              const title = markerTitle(m);
               return (
                 <div
                   key={m.id}
@@ -881,13 +852,13 @@ export function VideoPlayer({
                   tabIndex={0}
                   onClick={(e) => {
                     e.stopPropagation(); // don't also trigger scrub-by-click
-                    seekTo(markerSeekTarget(offset));
+                    seekTo(markerSeekTarget(offset, m.type));
                     e.currentTarget.blur(); // mouse path only — Space after a marker click = pause
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      seekTo(markerSeekTarget(offset));
+                      seekTo(markerSeekTarget(offset, m.type));
                     }
                   }}
                 />

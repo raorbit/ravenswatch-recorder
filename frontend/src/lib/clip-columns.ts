@@ -92,7 +92,7 @@ export const CLIP_COLUMN_META_BY_KEY = new Map<ClipColumnKey, ClipColumnMeta>(
 export const DEFAULT_CLIP_SORT: ClipSortState = { key: 'created', dir: 'desc' };
 
 // localStorage key for the Clips tab's sort, so it survives leaving the tab and restarting the app.
-export const CLIP_SORT_PREF_KEY = 'dotarec.clipTable.sort';
+export const CLIP_SORT_PREF_KEY = 'ravenrec.clipTable.sort';
 
 // The saved sort, or the default when nothing usable is stored (missing, corrupt, or a column or
 // direction this build doesn't know).

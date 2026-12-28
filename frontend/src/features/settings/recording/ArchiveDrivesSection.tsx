@@ -51,7 +51,7 @@ export function ArchiveDrivesSection({
                   value={loc.path}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="D:\dota-archive"
+                  placeholder="D:\ravenswatch-archive"
                   aria-label={`Folder for archive ${driveName}`}
                   onChange={(e) => setDrivePath(i, e.target.value)}
                 />

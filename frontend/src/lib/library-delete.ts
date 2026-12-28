@@ -14,7 +14,10 @@ export interface DeleteSlice {
 // Whether the current player selection points at one of the deleted matches (in which case it must
 // clear — for a full delete the match is gone; for a with-clips delete its video file is gone, and a
 // stale selection would leave the player streaming the unlinked .mp4).
-function selectionCleared(s: DeleteSlice, deleted: ReadonlySet<number>): {
+function selectionCleared(
+  s: DeleteSlice,
+  deleted: ReadonlySet<number>,
+): {
   readonly selectedMatchId: number | null;
   readonly selectedClipId: number | null;
 } {

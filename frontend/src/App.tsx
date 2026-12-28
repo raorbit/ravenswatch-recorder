@@ -14,7 +14,7 @@ type View = 'library' | 'settings';
 // The Browse / Library shell. The window has the native title bar, so the top-level
 // layout is just the two-column body: a 230px Sidebar and a fluid Main column.
 // Main shows either the library (VideoPlayer + FilterRow + MatchTable) or the
-// Settings view, which reaches the RecordingSettings + GsiSettings panels.
+// Settings view, which reaches the settings panels.
 //
 // Live data (matches, bucket counts, status) is owned by the zustand library
 // store; startLibrary() kicks off the initial load and the StatusSocket here.
@@ -26,10 +26,12 @@ export function App(): React.JSX.Element {
   const selectedMatchId = useLibraryStore((s) => s.selectedMatchId);
   const selectedClipId = useLibraryStore((s) => s.selectedClipId);
   const clipPlayToken = useLibraryStore((s) => s.clipPlayToken);
-  // Only the Settings view reads the raw snapshot (the GSI panel shows frame age), so select it only
+  // Only the Settings view reads the raw snapshot (the panels show live connectivity), so select it only
   // there: the core pushes a status frame every 5 s, and subscribing to it at this level re-rendered
   // the whole tree — player, filter row, every table row — on each heartbeat, all day, for nothing.
-  const snapshot = useLibraryStore((s) => (view === 'settings' ? (s.status?.snapshot ?? null) : null));
+  const snapshot = useLibraryStore((s) =>
+    view === 'settings' ? (s.status?.snapshot ?? null) : null,
+  );
 
   // Boot the store: initial REST load + StatusSocket subscription. Teardown on
   // unmount closes the socket and detaches listeners.

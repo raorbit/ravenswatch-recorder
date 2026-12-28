@@ -42,11 +42,11 @@ export function FilterRow(): React.JSX.Element {
           className="fr-search-input"
           type="search"
           value={search}
-          placeholder="Search hero, mode, match id…"
+          placeholder="Search hero, chapter, difficulty…"
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => setSearch(e.target.value)}
-          aria-label="Search matches"
+          aria-label="Search runs"
         />
       </label>
     </div>

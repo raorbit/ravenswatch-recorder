@@ -6,8 +6,7 @@
 // (see match-columns.test.ts). The cell RENDERERS (which return JSX) live in MatchTable.tsx, keyed
 // by these columns' `key`; this module is the single source of truth for everything else.
 import type { MatchSummary } from '../api/client';
-import { heroDisplayName } from '../data/heroes';
-import { bucketLabelOf } from '../store/buckets';
+import { runLabel } from '../data/runs';
 import { compareKeys, sortKeysOf, sortRows, type SortDir, type SortableColumn } from './row-sort';
 
 // Em-dash shown for any field a row does not yet carry (un-enriched / not in the summary shape).
@@ -41,7 +40,7 @@ export function formatDuration(seconds: number | null): string {
 
 // ── Storage-location derivation ───────────────────────────────────────────────
 // The storage column shows where a recording lives on disk as a real Windows path: the folder
-// containing its .mp4 (e.g. C:\Users\you\Videos\dota-recorder or D:\dota-archive), derived straight
+// containing its .mp4 (e.g. C:\Users\you\Videos\ravenswatch-recorder or D:\archive), derived straight
 // from the row's videoPath. A pruned row (null videoPath) shows an em-dash.
 
 // The directory portion of a path, with the original separators preserved (so a Windows path stays
@@ -76,19 +75,7 @@ export function storageInfoOf(match: MatchSummary): StorageInfo {
 
 // ── Column model ──────────────────────────────────────────────────────────────
 export type ColumnKey =
-  | 'star'
-  | 'hero'
-  | 'result'
-  | 'kda'
-  | 'gpm'
-  | 'xpm'
-  | 'netWorth'
-  | 'lastHits'
-  | 'duration'
-  | 'mode'
-  | 'mmr'
-  | 'storage'
-  | 'date';
+  'star' | 'hero' | 'result' | 'chapter' | 'difficulty' | 'duration' | 'storage' | 'date';
 
 export type { SortDir };
 
@@ -115,9 +102,6 @@ export interface ColumnMeta extends SortableColumn<MatchSummary> {
   // Whether the column is in the base default set (consulted only for non-fixed columns — fixed
   // columns like HERO are always rendered, so this is ignored for them and omitted there).
   readonly defaultVisible?: boolean;
-  // Buckets where this column is default-on IN ADDITION to the base set (e.g. MMR only matters for
-  // ranked play). Keeps per-tab default logic as data rather than a bucket-name branch.
-  readonly defaultBuckets?: readonly string[];
   // Clicking a fresh column starts descending for numeric/date columns (largest/newest first),
   // ascending for text columns.
   readonly descFirst?: boolean;
@@ -149,7 +133,7 @@ export const COLUMN_META: readonly ColumnMeta[] = [
     menuLabel: 'Hero',
     width: '1.6fr',
     fixed: true,
-    sortValue: (m) => heroDisplayName(m.hero).toLowerCase(),
+    sortValue: (m) => runLabel(m).toLowerCase(),
   },
   {
     key: 'result',
@@ -160,78 +144,31 @@ export const COLUMN_META: readonly ColumnMeta[] = [
     sortValue: (m) => m.result ?? null,
   },
   {
-    key: 'kda',
-    headerLabel: 'K / D / A',
-    menuLabel: 'K / D / A',
+    key: 'chapter',
+    headerLabel: 'REACHED',
+    menuLabel: 'Chapter reached',
+    width: '1.1fr',
+    defaultVisible: true,
+    descFirst: true,
+    sortValue: (m) => m.chapter,
+  },
+  {
+    key: 'difficulty',
+    headerLabel: 'DIFFICULTY',
+    menuLabel: 'Difficulty',
     width: '0.9fr',
     defaultVisible: true,
     descFirst: true,
-    sortValue: (m) => m.kills,
-  },
-  {
-    key: 'gpm',
-    headerLabel: 'GPM',
-    menuLabel: 'GPM',
-    width: '0.7fr',
-    defaultVisible: true,
-    descFirst: true,
-    sortValue: (m) => m.gpm,
-  },
-  {
-    key: 'xpm',
-    headerLabel: 'XPM',
-    menuLabel: 'XPM',
-    width: '0.7fr',
-    defaultVisible: false,
-    descFirst: true,
-    sortValue: (m) => m.xpm,
-  },
-  {
-    key: 'netWorth',
-    headerLabel: 'NET WORTH',
-    menuLabel: 'Net worth',
-    width: '1fr',
-    defaultVisible: false,
-    descFirst: true,
-    sortValue: (m) => m.netWorth,
-  },
-  {
-    key: 'lastHits',
-    headerLabel: 'LAST HITS',
-    menuLabel: 'Last hits',
-    width: '0.9fr',
-    defaultVisible: false,
-    descFirst: true,
-    sortValue: (m) => m.lastHits,
+    sortValue: (m) => m.difficulty,
   },
   {
     key: 'duration',
     headerLabel: 'DURATION',
     menuLabel: 'Duration',
     width: '0.8fr',
-    defaultVisible: false,
+    defaultVisible: true,
     descFirst: true,
     sortValue: (m) => m.durationS,
-  },
-  {
-    key: 'mode',
-    headerLabel: 'MODE',
-    menuLabel: 'Mode',
-    width: '0.9fr',
-    defaultVisible: true,
-    sortValue: (m) => bucketLabelOf(m).toLowerCase(),
-  },
-  {
-    key: 'mmr',
-    headerLabel: 'MMR',
-    menuLabel: 'MMR',
-    width: '0.7fr',
-    // Ranked-only stat: not in the base default set, default-on only for the Ranked tab. Still
-    // toggleable on any tab.
-    defaultVisible: false,
-    defaultBuckets: ['ranked'],
-    descFirst: true,
-    sortValue: (m) => m.mmrDelta,
   },
   {
     key: 'storage',
@@ -267,22 +204,17 @@ export const DEFAULT_SORT: SortState = { key: 'date', dir: 'desc' };
 // localStorage keys for the table's PER-TAB view preferences (each bucket keeps its own column set +
 // sort), so a chosen layout survives reloads. Persistence is best-effort: a corrupt/blocked store
 // falls back to defaults rather than throwing.
-export const COLS_PREF_KEY = 'dotarec.matchTable.columnsByBucket';
-export const SORT_PREF_KEY = 'dotarec.matchTable.sortByBucket';
+export const COLS_PREF_KEY = 'ravenrec.matchTable.columnsByBucket';
+export const SORT_PREF_KEY = 'ravenrec.matchTable.sortByBucket';
 
 // The base toggleable columns shown by default on every tab (the fixed columns are not stored).
 export const BASE_DEFAULT_KEYS: ColumnKey[] = COLUMN_META.filter(
   (c) => c.defaultVisible && c.fixed !== true,
 ).map((c) => c.key);
 
-// The default visible columns for a given tab/bucket: the base set plus any column that opts into
-// this bucket via its `defaultBuckets` (e.g. MMR on 'ranked'). All per-tab default rules live in the
-// column metadata, not here.
-export function defaultVisibleKeysFor(bucket: string): ColumnKey[] {
-  const extra = COLUMN_META.filter(
-    (c) => c.fixed !== true && !c.defaultVisible && c.defaultBuckets?.includes(bucket),
-  ).map((c) => c.key);
-  return [...BASE_DEFAULT_KEYS, ...extra];
+// The default visible columns for a tab: the base set, on every tab.
+export function defaultVisibleKeysFor(_bucket: string): ColumnKey[] {
+  return [...BASE_DEFAULT_KEYS];
 }
 
 // Keep only known, non-fixed column keys so a renamed/removed column in a stale pref can't break

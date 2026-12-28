@@ -7,18 +7,14 @@ import { StatusSocket, type MatchSummary } from '../api/client';
 // with a fresh refetch. Drives a fake WebSocket + stubbed fetch under fake timers (Node env — no DOM).
 
 const EMPTY_COUNTS = {
-  ranked: 0,
-  unranked: 0,
-  turbo: 0,
-  abilityDraft: 0,
-  event: 0,
-  manual: 0,
-  clips: 0,
+  runs: 0,
+  starred: 0,
   unsorted: 0,
+  clips: 0,
 };
 
 const IDLE_STATUS = {
-  gsi: { connected: false, lastFrameAgoMs: null },
+  game: { connected: false, lastFrameAgoMs: null },
   obs: { connected: false, sceneActive: false, recording: false },
   fsm: { state: 'IDLE', activeMatchId: null },
 };
@@ -230,7 +226,11 @@ describe('startLibrary match.deleted wiring', () => {
 });
 
 // A DELETE the core refuses with its JSON error body; every other request answers as answerAsCore.
-function failDeletes(failing: (url: string) => boolean, status = 500, message = 'database is locked'): void {
+function failDeletes(
+  failing: (url: string) => boolean,
+  status = 500,
+  message = 'database is locked',
+): void {
   fetchMock.mockImplementation((url: unknown, init?: { method?: string }) => {
     if (init?.method === 'DELETE' && failing(String(url))) {
       const body = { status, error: 'Error', message };
@@ -1039,7 +1039,7 @@ describe('a delete the core queues', () => {
   it("tells the core the library's socket shows delete failures, and the player's doesn't", () => {
     // The core keeps a delete.failed frame until a socket that says so takes it: the player's own
     // socket, open alone while the library's backs off, must not spend it.
-    vi.stubGlobal('window', { dotarec: { bridgeToken: 't0k' } });
+    vi.stubGlobal('window', { ravenrec: { bridgeToken: 't0k' } });
     const teardown = startLibrary();
     const library = FakeWebSocket.instances[0];
     expect(new URL(library.url).searchParams.get('deleteFailures')).toBe('1');

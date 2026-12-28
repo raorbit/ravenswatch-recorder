@@ -23,16 +23,12 @@ describe('shouldShowVodOverlay', () => {
 });
 
 describe('markerSeekTarget', () => {
-  it('lands the lead-in before the event', () => {
-    expect(markerSeekTarget(120)).toBe(120 - MARKER_LEAD_IN_S);
+  it('lands before a marker made by hand, never before the start', () => {
+    expect(markerSeekTarget(120, 'manual')).toBe(120 - MARKER_LEAD_IN_S);
+    expect(markerSeekTarget(2, 'manual')).toBe(0);
   });
 
-  it('floors at the start of the VOD for early markers', () => {
-    // An event 2s into the recording can't seek to a negative time.
-    expect(markerSeekTarget(2)).toBe(0);
-  });
-
-  it('floors exactly-at-lead-in offsets to 0', () => {
-    expect(markerSeekTarget(MARKER_LEAD_IN_S)).toBe(0);
+  it('lands on a chapter exactly', () => {
+    expect(markerSeekTarget(120, 'chapter')).toBe(120);
   });
 });

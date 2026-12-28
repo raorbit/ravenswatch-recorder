@@ -193,7 +193,7 @@ export function AudioMixerSection({
                     </option>
                   ))}
                 </select>
-                {src.target?.includes('dota2.exe') && (
+                {src.target?.includes('Ravenswatch.exe') && (
                   <p className="rec-desc aud-rowdesc">Removing this stops recording game audio.</p>
                 )}
               </div>

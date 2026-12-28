@@ -8,7 +8,7 @@ const host = vi.hoisted(() => ({
 const events = vi.hoisted(() => ({ On: vi.fn() }));
 
 vi.mock('@wailsio/runtime', () => ({ Events: events }));
-vi.mock('../../bindings/github.com/raorbit/dota-recorder-go/internal/shell', () => ({
+vi.mock('../../bindings/github.com/raorbit/ravenswatch-recorder/internal/shell', () => ({
   Host: host,
 }));
 
@@ -23,9 +23,9 @@ describe('createBridge', () => {
   it('points at the Go bridge and carries the token', () => {
     const bridge = createBridge('secret');
 
-    expect(bridge.bridgeBase).toBe('http://127.0.0.1:3224');
-    expect(bridge.healthUrl).toBe('http://127.0.0.1:3224/health');
-    expect(bridge.wsUrl).toBe('ws://127.0.0.1:3224/ws');
+    expect(bridge.bridgeBase).toBe('http://127.0.0.1:3244');
+    expect(bridge.healthUrl).toBe('http://127.0.0.1:3244/health');
+    expect(bridge.wsUrl).toBe('ws://127.0.0.1:3244/ws');
     expect(bridge.bridgeToken).toBe('secret');
   });
 
@@ -65,19 +65,19 @@ describe('installWailsBridge', () => {
     vi.stubGlobal('window', {});
   });
 
-  it('installs window.dotarec once the token arrives', async () => {
+  it('installs window.ravenrec once the token arrives', async () => {
     host.BridgeToken.mockResolvedValue('secret');
 
     await installWailsBridge();
 
-    expect(window.dotarec?.bridgeToken).toBe('secret');
+    expect(window.ravenrec?.bridgeToken).toBe('secret');
   });
 
-  it('leaves window.dotarec undefined outside Wails', async () => {
+  it('leaves window.ravenrec undefined outside Wails', async () => {
     host.BridgeToken.mockRejectedValue(new Error('no Go side'));
 
     await installWailsBridge();
 
-    expect(window.dotarec).toBeUndefined();
+    expect(window.ravenrec).toBeUndefined();
   });
 });

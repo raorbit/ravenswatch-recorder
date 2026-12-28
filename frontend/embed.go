@@ -1,4 +1,4 @@
-// Package frontend embeds the built React app, so dotarec.exe is self-contained. `task frontend` has
+// Package frontend embeds the built React app, so ravenrec.exe is self-contained. `task frontend` has
 // to have run first: the embed needs dist/ to exist.
 package frontend
 

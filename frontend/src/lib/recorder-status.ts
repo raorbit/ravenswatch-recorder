@@ -1,12 +1,7 @@
 import type { StatusSnapshot } from '../api/client';
 
 export type RecorderStatusState =
-  | 'unknown'
-  | 'error'
-  | 'recording'
-  | 'ready'
-  | 'preparing'
-  | 'standby';
+  'unknown' | 'error' | 'recording' | 'ready' | 'preparing' | 'standby';
 
 export interface RecorderStatus {
   readonly text: string;

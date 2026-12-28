@@ -18,22 +18,16 @@ import {
 function mkMatch(id: number, videoPath: string | null = `C:/vods/${id}.mp4`): MatchSummary {
   return {
     id,
-    dotaMatchId: null,
+    runId: null,
     recordKind: 'match',
     enrichmentState: 'enriched',
     hero: null,
-    kills: null,
-    deaths: null,
-    assists: null,
-    gpm: null,
-    xpm: null,
-    netWorth: null,
-    lastHits: null,
+    heroName: null,
+    heroSlot: null,
     result: null,
-    lobbyType: null,
-    gameMode: null,
-    rankTier: null,
-    mmrDelta: null,
+    difficulty: null,
+    levelName: null,
+    chapter: null,
     durationS: null,
     playedAt: null,
     videoPath,
@@ -275,13 +269,19 @@ describe('applyClipsDeleted', () => {
   });
 
   it('clears a clip auto-play selection inside the set, keeping the parent match open', () => {
-    const next = applyClipsDeleted(slice({ selectedMatchId: 1, selectedClipId: 11 }), new Set([10, 11]));
+    const next = applyClipsDeleted(
+      slice({ selectedMatchId: 1, selectedClipId: 11 }),
+      new Set([10, 11]),
+    );
     expect(next.selectedMatchId).toBe(1);
     expect(next.selectedClipId).toBeNull();
   });
 
   it('keeps a selection pointing at a clip outside the set', () => {
-    const next = applyClipsDeleted(slice({ selectedMatchId: 1, selectedClipId: 12 }), new Set([10, 11]));
+    const next = applyClipsDeleted(
+      slice({ selectedMatchId: 1, selectedClipId: 12 }),
+      new Set([10, 11]),
+    );
     expect(next.selectedClipId).toBe(12);
   });
 });

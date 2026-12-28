@@ -20,22 +20,16 @@ import {
 // A MatchSummary with every field defaulted; tests override only what they exercise.
 function mk(over: Partial<MatchSummary> & { id: number }): MatchSummary {
   return {
-    dotaMatchId: null,
+    runId: null,
     recordKind: 'match',
     enrichmentState: 'enriched',
     hero: null,
-    kills: null,
-    deaths: null,
-    assists: null,
-    gpm: null,
-    xpm: null,
-    netWorth: null,
-    lastHits: null,
+    heroName: null,
+    heroSlot: null,
     result: null,
-    lobbyType: null,
-    gameMode: null,
-    rankTier: null,
-    mmrDelta: null,
+    difficulty: null,
+    levelName: null,
+    chapter: null,
     durationS: null,
     playedAt: null,
     videoPath: null,
@@ -48,14 +42,14 @@ function mk(over: Partial<MatchSummary> & { id: number }): MatchSummary {
   };
 }
 
-const gpmCol = COLUMN_META_BY_KEY.get('gpm') as ColumnMeta;
+const durationCol = COLUMN_META_BY_KEY.get('duration') as ColumnMeta;
 const resultCol = COLUMN_META_BY_KEY.get('result') as ColumnMeta;
 const storageCol = COLUMN_META_BY_KEY.get('storage') as ColumnMeta;
 
 describe('pathDirname', () => {
   it('returns the folder of a nested Windows path, separators preserved', () => {
-    expect(pathDirname('C:\\Users\\me\\Videos\\dota-recorder\\m.mp4')).toBe(
-      'C:\\Users\\me\\Videos\\dota-recorder',
+    expect(pathDirname('C:\\Users\\me\\Videos\\ravenswatch-recorder\\m.mp4')).toBe(
+      'C:\\Users\\me\\Videos\\ravenswatch-recorder',
     );
   });
   it('handles forward slashes', () => {
@@ -127,31 +121,31 @@ describe('formatPlayedAt', () => {
 
 describe('compareMatches', () => {
   it('orders by numeric value ascending / descending', () => {
-    const a = mk({ id: 1, gpm: 100 });
-    const b = mk({ id: 2, gpm: 200 });
-    expect(compareMatches(a, b, gpmCol, 'asc')).toBeLessThan(0);
-    expect(compareMatches(a, b, gpmCol, 'desc')).toBeGreaterThan(0);
+    const a = mk({ id: 1, durationS: 100 });
+    const b = mk({ id: 2, durationS: 200 });
+    expect(compareMatches(a, b, durationCol, 'asc')).toBeLessThan(0);
+    expect(compareMatches(a, b, durationCol, 'desc')).toBeGreaterThan(0);
   });
 
   it('sorts null/empty values last in BOTH directions', () => {
-    const has = mk({ id: 1, gpm: 100 });
-    const none = mk({ id: 2, gpm: null });
-    expect(compareMatches(has, none, gpmCol, 'asc')).toBeLessThan(0);
-    expect(compareMatches(has, none, gpmCol, 'desc')).toBeLessThan(0);
-    expect(compareMatches(none, has, gpmCol, 'asc')).toBeGreaterThan(0);
-    expect(compareMatches(none, has, gpmCol, 'desc')).toBeGreaterThan(0);
+    const has = mk({ id: 1, durationS: 100 });
+    const none = mk({ id: 2, durationS: null });
+    expect(compareMatches(has, none, durationCol, 'asc')).toBeLessThan(0);
+    expect(compareMatches(has, none, durationCol, 'desc')).toBeLessThan(0);
+    expect(compareMatches(none, has, durationCol, 'asc')).toBeGreaterThan(0);
+    expect(compareMatches(none, has, durationCol, 'desc')).toBeGreaterThan(0);
   });
 
   it('breaks ties by newest id first, regardless of direction', () => {
-    const older = mk({ id: 1, gpm: 50 });
-    const newer = mk({ id: 2, gpm: 50 });
+    const older = mk({ id: 1, durationS: 50 });
+    const newer = mk({ id: 2, durationS: 50 });
     // equal values -> b.id - a.id, so the higher id sorts first
-    expect(compareMatches(older, newer, gpmCol, 'asc')).toBeGreaterThan(0);
-    expect(compareMatches(newer, older, gpmCol, 'asc')).toBeLessThan(0);
+    expect(compareMatches(older, newer, durationCol, 'asc')).toBeGreaterThan(0);
+    expect(compareMatches(newer, older, durationCol, 'asc')).toBeLessThan(0);
     // both empty also tie-breaks by id
-    const e1 = mk({ id: 1, gpm: null });
-    const e2 = mk({ id: 2, gpm: null });
-    expect(compareMatches(e1, e2, gpmCol, 'asc')).toBeGreaterThan(0);
+    const e1 = mk({ id: 1, durationS: null });
+    const e2 = mk({ id: 2, durationS: null });
+    expect(compareMatches(e1, e2, durationCol, 'asc')).toBeGreaterThan(0);
   });
 
   it('orders string columns with locale compare', () => {
@@ -171,10 +165,18 @@ describe('compareMatches', () => {
   });
 
   it('actually sorts an array (integration over the real comparator)', () => {
-    const rows = [mk({ id: 1, gpm: 300 }), mk({ id: 2, gpm: null }), mk({ id: 3, gpm: 100 })];
-    const ascIds = [...rows].sort((a, b) => compareMatches(a, b, gpmCol, 'asc')).map((m) => m.id);
+    const rows = [
+      mk({ id: 1, durationS: 300 }),
+      mk({ id: 2, durationS: null }),
+      mk({ id: 3, durationS: 100 }),
+    ];
+    const ascIds = [...rows]
+      .sort((a, b) => compareMatches(a, b, durationCol, 'asc'))
+      .map((m) => m.id);
     expect(ascIds).toEqual([3, 1, 2]); // 100, 300, then null last
-    const descIds = [...rows].sort((a, b) => compareMatches(a, b, gpmCol, 'desc')).map((m) => m.id);
+    const descIds = [...rows]
+      .sort((a, b) => compareMatches(a, b, durationCol, 'desc'))
+      .map((m) => m.id);
     expect(descIds).toEqual([1, 3, 2]); // 300, 100, then null last
   });
 });
@@ -183,14 +185,18 @@ describe('sortMatches', () => {
   const dateCol = COLUMN_META_BY_KEY.get('date') as ColumnMeta;
 
   it('matches compareMatches ordering while deriving each key once', () => {
-    const rows = [mk({ id: 1, gpm: 300 }), mk({ id: 2, gpm: null }), mk({ id: 3, gpm: 100 })];
-    expect(sortMatches(rows, gpmCol, 'asc').map((m) => m.id)).toEqual([3, 1, 2]);
-    expect(sortMatches(rows, gpmCol, 'desc').map((m) => m.id)).toEqual([1, 3, 2]);
+    const rows = [
+      mk({ id: 1, durationS: 300 }),
+      mk({ id: 2, durationS: null }),
+      mk({ id: 3, durationS: 100 }),
+    ];
+    expect(sortMatches(rows, durationCol, 'asc').map((m) => m.id)).toEqual([3, 1, 2]);
+    expect(sortMatches(rows, durationCol, 'desc').map((m) => m.id)).toEqual([1, 3, 2]);
   });
 
   it('does not mutate the input array', () => {
-    const rows = [mk({ id: 1, gpm: 100 }), mk({ id: 2, gpm: 200 })];
-    sortMatches(rows, gpmCol, 'desc');
+    const rows = [mk({ id: 1, durationS: 100 }), mk({ id: 2, durationS: 200 })];
+    sortMatches(rows, durationCol, 'desc');
     expect(rows.map((m) => m.id)).toEqual([1, 2]);
   });
 
@@ -247,27 +253,25 @@ describe('sortMatches', () => {
 });
 
 describe('defaultVisibleKeysFor', () => {
-  it('includes MMR only for the Ranked tab', () => {
-    expect(defaultVisibleKeysFor('ranked')).toContain('mmr');
-    expect(defaultVisibleKeysFor('turbo')).not.toContain('mmr');
-    expect(defaultVisibleKeysFor('unranked')).not.toContain('mmr');
-  });
-  it('uses the base set for non-ranked tabs and base+mmr for ranked', () => {
-    expect(defaultVisibleKeysFor('turbo')).toEqual(['result', 'kda', 'gpm', 'mode', 'date']);
-    expect(defaultVisibleKeysFor('ranked')).toEqual([
-      'result',
-      'kda',
-      'gpm',
-      'mode',
-      'date',
-      'mmr',
-    ]);
+  it('shows the same columns on every tab', () => {
+    for (const tab of ['runs', 'starred', 'unsorted']) {
+      expect(defaultVisibleKeysFor(tab)).toEqual([
+        'result',
+        'chapter',
+        'difficulty',
+        'duration',
+        'date',
+      ]);
+    }
   });
 });
 
 describe('sanitizeKeys', () => {
   it('keeps known non-fixed keys and drops unknown + fixed (star, hero) keys', () => {
-    expect(sanitizeKeys(['star', 'gpm', 'bogus', 'hero', 'date'])).toEqual(['gpm', 'date']);
+    expect(sanitizeKeys(['star', 'duration', 'bogus', 'hero', 'date'])).toEqual([
+      'duration',
+      'date',
+    ]);
   });
   it('returns [] for an array with no valid keys', () => {
     expect(sanitizeKeys(['bogus', 'hero'])).toEqual([]);
@@ -312,16 +316,16 @@ describe('loadVisibleByBucket', () => {
   it('loads and sanitizes per-bucket column sets', () => {
     localStorage.setItem(
       COLS_PREF_KEY,
-      JSON.stringify({ ranked: ['gpm', 'bogus', 'hero'], turbo: ['date'] }),
+      JSON.stringify({ runs: ['duration', 'bogus', 'hero'], starred: ['date'] }),
     );
-    expect(loadVisibleByBucket()).toEqual({ ranked: ['gpm'], turbo: ['date'] });
+    expect(loadVisibleByBucket()).toEqual({ runs: ['duration'], starred: ['date'] });
   });
   it('returns {} on corrupt JSON', () => {
     localStorage.setItem(COLS_PREF_KEY, '{ not json');
     expect(loadVisibleByBucket()).toEqual({});
   });
   it('returns {} when the stored value is an array, not a map', () => {
-    localStorage.setItem(COLS_PREF_KEY, JSON.stringify(['gpm', 'date']));
+    localStorage.setItem(COLS_PREF_KEY, JSON.stringify(['duration', 'date']));
     expect(loadVisibleByBucket()).toEqual({});
   });
 });
@@ -337,16 +341,16 @@ describe('loadSortByBucket', () => {
     localStorage.setItem(
       SORT_PREF_KEY,
       JSON.stringify({
-        ranked: { key: 'gpm', dir: 'asc' },
+        runs: { key: 'duration', dir: 'asc' },
         badKey: { key: 'bogus', dir: 'asc' },
-        badDir: { key: 'gpm', dir: 'sideways' },
+        badDir: { key: 'duration', dir: 'sideways' },
       }),
     );
-    expect(loadSortByBucket()).toEqual({ ranked: { key: 'gpm', dir: 'asc' } });
+    expect(loadSortByBucket()).toEqual({ runs: { key: 'duration', dir: 'asc' } });
   });
   it('keeps a tab sorted by star', () => {
-    localStorage.setItem(SORT_PREF_KEY, JSON.stringify({ turbo: { key: 'star', dir: 'desc' } }));
-    expect(loadSortByBucket()).toEqual({ turbo: { key: 'star', dir: 'desc' } });
+    localStorage.setItem(SORT_PREF_KEY, JSON.stringify({ starred: { key: 'star', dir: 'desc' } }));
+    expect(loadSortByBucket()).toEqual({ starred: { key: 'star', dir: 'desc' } });
   });
   it('returns {} on corrupt JSON', () => {
     localStorage.setItem(SORT_PREF_KEY, 'nope');

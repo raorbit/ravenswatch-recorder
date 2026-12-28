@@ -76,12 +76,6 @@ export const CAP_MIN_GB = 10;
 // the settings file stays readable by 0.1.x. A huge number typed to mean "unlimited" clamps here.
 export const CAP_MAX_GB = 2_147_483_647;
 
-// Bounds for the auto-clip padding (seconds). The core CLAMPS values outside this range
-// to [1,60] (it does not 400); we also clamp client-side on blur/save so the field shows
-// the value that will actually take effect (a cleared field reads as 0).
-export const PADDING_MIN_S = 1;
-export const PADDING_MAX_S = 60;
-
 // Coerce a cap field's raw value into the positive integer the backend accepts. The core
 // rejects <=0 (a cleared field yields Number('')===0) and anything past CAP_MAX_GB, so we never
 // send either or a fractional cap: blank/NaN/<=0 snaps up to CAP_MIN_GB, anything past the
@@ -90,14 +84,6 @@ export const PADDING_MAX_S = 60;
 export function clampCapGb(value: number): number {
   if (!Number.isFinite(value) || value < CAP_MIN_GB) return CAP_MIN_GB;
   return Math.min(Math.round(value), CAP_MAX_GB);
-}
-
-// Coerce the padding field's raw value into the bounded integer the backend accepts:
-// blank/NaN/<1 snaps up to PADDING_MIN_S, anything past PADDING_MAX_S clamps down, and
-// fractions are rounded. Used to reflect a sane value back (onBlur) and sanitize the PUT.
-export function clampPadding(value: number): number {
-  if (!Number.isFinite(value) || value < PADDING_MIN_S) return PADDING_MIN_S;
-  return Math.min(Math.round(value), PADDING_MAX_S);
 }
 
 // Human-readable size from a byte count (null -> em dash). TB once past 1024 GB.
