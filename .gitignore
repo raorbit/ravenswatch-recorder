@@ -20,6 +20,8 @@ frontend/dist/
 # Logs
 logs/
 *.log
+# Trimmed to run markers; the test needs it.
+!internal/game/testdata/session.log
 
 # Bundled OBS — fetched + extracted at build time by `go run ./tools/fetch-obs`.
 # Not tracked (multi-hundred-MB binaries); CI/build regenerates it from the pinned

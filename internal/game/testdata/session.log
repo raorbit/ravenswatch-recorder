@@ -1,0 +1,115 @@
+00-00-24 INFO     | Lobby | Host: true | Enter | StateHeroSelection
+00-01-34 INFO     | Lobby | Host: true | Enter | StateInGame | In Game
+00-01-34 INFO     | LevelGs::StateSpawnUiIn
+00-01-35 INFO     | LevelGs::StateResourceLoaded
+00-01-36 INFO     | LevelGs::StateLoadingResource - Loading level Map_Dark_Hills_LiveOps_Update5.level.ot
+00-01-40 INFO     | LevelGs::StateWaitAllPeerLoaded
+00-01-42 INFO     | LevelGs::StateDownloading
+00-01-47 INFO     | LevelGs::StateDespawnUiIn
+00-01-47 INFO     | LevelGs::StateInGame
+00-01-47 INFO     | Seed : 1038397355
+00-04-53 INFO     | LevelGs::StateSpawnUiOut
+00-04-53 INFO     | LevelGs::_Unload
+00-04-55 INFO     | LevelGs::StateDespawnUiOut
+00-04-59 INFO     | Lobby | Host: true | Enter | StateHeroSelection
+00-05-09 INFO     | Lobby | Host: true | Enter | StateInGame | In Game
+00-05-09 INFO     | LevelGs::StateSpawnUiIn
+00-05-09 INFO     | LevelGs::StateResourceLoaded
+00-05-09 INFO     | LevelGs::StateLoadingResource - Loading level Map_Dark_Hills_LiveOps_Update5.level.ot
+00-05-12 INFO     | LevelGs::StateWaitAllPeerLoaded
+00-05-12 INFO     | LevelGs::StateDownloading
+00-05-15 INFO     | LevelGs::StateDespawnUiIn
+00-05-15 INFO     | LevelGs::StateInGame
+00-05-15 INFO     | Seed : 1549432087
+00-10-00 INFO     | LevelGs::StateSpawnUiOut
+00-10-01 INFO     | LevelGs::_Unload
+00-10-02 INFO     | LevelGs::StateDespawnUiOut
+00-10-06 INFO     | Lobby | Host: true | Enter | StateHeroSelection
+00-10-19 INFO     | Lobby | Host: true | Enter | StateInGame | In Game
+00-10-19 INFO     | LevelGs::StateSpawnUiIn
+00-10-19 INFO     | LevelGs::StateResourceLoaded
+00-10-20 INFO     | LevelGs::StateLoadingResource - Loading level Map_Dark_Hills_LiveOps_Update5.level.ot
+00-10-23 INFO     | LevelGs::StateWaitAllPeerLoaded
+00-10-23 INFO     | LevelGs::StateDownloading
+00-10-27 INFO     | LevelGs::StateDespawnUiIn
+00-10-27 INFO     | LevelGs::StateInGame
+00-10-27 INFO     | Seed : 1061812766
+00-32-14 INFO     | LevelGs::StateSpawnUiOut
+00-32-15 INFO     | LevelGs::_Unload
+00-32-16 INFO     | LevelGs::StateDespawnUiOut
+00-32-25 INFO     | Lobby | Host: true | Enter | StateHeroSelection
+00-32-44 INFO     | Lobby | Host: true | Enter | StateInGame | In Game
+00-32-44 INFO     | LevelGs::StateSpawnUiIn
+00-32-44 INFO     | LevelGs::StateResourceLoaded
+00-32-44 INFO     | LevelGs::StateLoadingResource - Loading level Map_Dark_Hills_LiveOps_Update5.level.ot
+00-32-48 INFO     | LevelGs::StateWaitAllPeerLoaded
+00-32-48 INFO     | LevelGs::StateDownloading
+00-32-50 INFO     | LevelGs::StateDespawnUiIn
+00-32-50 INFO     | LevelGs::StateInGame
+00-32-50 INFO     | Seed : 390432347
+00-37-49 INFO     | LevelGs::StateSpawnUiOut
+00-37-50 INFO     | LevelGs::_Unload
+00-37-51 INFO     | LevelGs::StateDespawnUiOut
+00-37-55 INFO     | Lobby | Host: true | Enter | StateHeroSelection
+00-38-08 INFO     | Lobby | Host: true | Enter | StateInGame | In Game
+00-38-08 INFO     | LevelGs::StateSpawnUiIn
+00-38-08 INFO     | LevelGs::StateResourceLoaded
+00-38-09 INFO     | LevelGs::StateLoadingResource - Loading level Map_Dark_Hills_LiveOps_Update5.level.ot
+00-38-12 INFO     | LevelGs::StateWaitAllPeerLoaded
+00-38-12 INFO     | LevelGs::StateDownloading
+00-38-17 INFO     | LevelGs::StateDespawnUiIn
+00-38-17 INFO     | LevelGs::StateInGame
+00-38-17 INFO     | Seed : 1353310820
+01-00-08 INFO     | LevelGs::StateSpawnUiTransition
+01-00-08 INFO     | LevelGs::_Unload
+01-00-09 INFO     | LevelGs::StateResourceLoaded
+01-00-10 INFO     | LevelGs::StateLoadingResource - Loading level Map_Storm_Island_LiveOps_Update5.level.ot
+01-00-14 INFO     | LevelGs::StateWaitAllPeerLoaded
+01-00-16 INFO     | LevelGs::StateDownloading
+01-00-19 INFO     | LevelGs::StateDespawnUiIn
+01-00-19 INFO     | LevelGs::StateInGame
+01-00-19 INFO     | Seed : 1353310820
+01-22-52 INFO     | LevelGs::StateSpawnUiOut
+01-22-53 INFO     | LevelGs::_Unload
+01-22-54 INFO     | LevelGs::StateDespawnUiOut
+01-23-20 INFO     | Lobby | Host: true | Enter | StateHeroSelection
+01-25-40 INFO     | Lobby | Host: true | Enter | StateInGame | In Game
+01-25-40 INFO     | LevelGs::StateSpawnUiIn
+01-25-40 INFO     | LevelGs::StateResourceLoaded
+01-25-41 INFO     | LevelGs::StateLoadingResource - Loading level Map_Dark_Hills_LiveOps_Update5.level.ot
+01-25-44 INFO     | LevelGs::StateWaitAllPeerLoaded
+01-25-44 INFO     | LevelGs::StateDownloading
+01-25-46 INFO     | LevelGs::StateDespawnUiIn
+01-25-46 INFO     | LevelGs::StateInGame
+01-25-46 INFO     | Seed : 1329338093
+01-48-11 INFO     | LevelGs::StateSpawnUiTransition
+01-48-12 INFO     | LevelGs::_Unload
+01-48-13 INFO     | LevelGs::StateResourceLoaded
+01-48-13 INFO     | LevelGs::StateLoadingResource - Loading level Map_Storm_Island_LiveOps_Update5.level.ot
+01-48-17 INFO     | LevelGs::StateWaitAllPeerLoaded
+01-48-17 INFO     | LevelGs::StateDownloading
+01-48-19 INFO     | LevelGs::StateDespawnUiIn
+01-48-19 INFO     | LevelGs::StateInGame
+01-48-19 INFO     | Seed : 1329338093
+02-10-01 INFO     | LevelGs::StateSpawnUiTransition
+02-10-02 INFO     | LevelGs::_Unload
+02-10-02 INFO     | LevelGs::StateResourceLoaded
+02-10-03 INFO     | LevelGs::StateLoadingResource - Loading level Map_Avalon_LiveOps_Update5.level.ot
+02-10-08 INFO     | LevelGs::StateWaitAllPeerLoaded
+02-10-09 INFO     | LevelGs::StateDownloading
+02-10-10 INFO     | LevelGs::StateDespawnUiIn
+02-10-11 INFO     | LevelGs::StateInGame
+02-10-11 INFO     | Seed : 1329338093
+02-30-59 INFO     | LevelGs::StateSpawnUiTransition
+02-31-00 INFO     | LevelGs::_Unload
+02-31-01 INFO     | LevelGs::StateResourceLoaded
+02-31-01 INFO     | LevelGs::StateLoadingResource - Loading level Baba_Yaga_Map_Update3.level.ot
+02-31-02 INFO     | LevelGs::StateWaitAllPeerLoaded
+02-31-04 INFO     | LevelGs::StateDownloading
+02-31-05 INFO     | LevelGs::StateDespawnUiIn
+02-31-05 INFO     | LevelGs::StateInGame
+02-31-05 INFO     | Seed : 1329338093
+02-34-18 INFO     | LevelGs::StateSpawnUiOut
+02-34-19 INFO     | LevelGs::_Unload
+02-34-20 INFO     | LevelGs::StateDespawnUiOut
+02-36-35 INFO     | Lobby | Host: true | Enter | StateHeroSelection
