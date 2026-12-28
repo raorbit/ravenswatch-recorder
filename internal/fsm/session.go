@@ -28,6 +28,10 @@ type session struct {
 	level   string
 	chapter int
 
+	// thumbPath is the latest thumbnail taken mid-run, and thumbDueNanos when to take the next.
+	thumbPath     string
+	thumbDueNanos int64
+
 	outputBytesSeen   bool
 	outputBytes       int64
 	outputGrewAtNanos int64

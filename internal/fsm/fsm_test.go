@@ -639,6 +639,40 @@ func TestThumbnailPanicDoesNotLoseTheRecording(t *testing.T) {
 	f.wantState(StateIdle)
 }
 
+// Seen on 2026-12-28: the game had faded to black by the time the run was known to be over.
+func TestTheThumbnailComesFromBeforeTheRunEnded(t *testing.T) {
+	f := newFixture(t)
+	calls := func(want int64, when string) {
+		t.Helper()
+		if got := f.thumbs.calls.Load(); got != want {
+			t.Fatalf("%s: %d thumbnails taken, want %d", when, got, want)
+		}
+	}
+	f.machine.OnFrame(loadingFrame())
+	f.machine.OnFrame(playingFrame())
+	f.advanceSeconds(19)
+	f.machine.OnFrame(playingFrame())
+	calls(0, "as the chapter opens")
+	f.advanceSeconds(1)
+	f.machine.OnFrame(playingFrame())
+	f.machine.OnFrame(playingFrame())
+	calls(1, "once it has settled")
+	f.advanceSeconds(120)
+	f.machine.OnFrame(playingFrame())
+	calls(2, "two minutes on")
+	f.advanceSeconds(120)
+	f.machine.OnFrame(loadingFrame())
+	f.machine.OnFrame(playingFrame())
+	calls(2, "between chapters")
+
+	f.machine.OnFrame(runOverFrame())
+
+	calls(2, "after the run")
+	if rows := f.matches(); len(rows) != 1 || rows[0].ThumbPath == "" {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
 func TestForceFinalizeStopsAnInFlightRecording(t *testing.T) {
 	f := newFixture(t)
 	f.machine.OnFrame(playingFrame())

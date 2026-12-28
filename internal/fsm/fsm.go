@@ -59,6 +59,10 @@ const (
 	// frame while a match waits to record, and a screenshot per frame is pointless.
 	renderProbeIntervalMS = 5_000
 
+	// A thumbnail is taken this long into a chapter, and then again this often.
+	thumbSettleNanos = 20_000_000_000
+	thumbEveryNanos  = 120_000_000_000
+
 	// logEvery spaces repeated lines out while a start is retried once a second: one a
 	// minute, after the first.
 	logEvery = 60
@@ -156,7 +160,7 @@ type Recorder interface {
 	ConnectionEpoch() uint64
 }
 
-// Thumbnailer grabs a match thumbnail. It has to run before the stop: after the scene goes idle the
+// Thumbnailer grabs a match thumbnail, replacing an earlier one with the same id. It has to run before the stop: after the scene goes idle the
 // screenshot comes back black.
 type Thumbnailer interface {
 	CaptureCurrentScene(id string) (string, error)
@@ -490,6 +494,11 @@ func (m *Machine) discardRecording() {
 		m.log.Warn("fsm: stopping the empty recording failed, cleaning up its file", "err", err, "path", path)
 	}
 	deleteIfEmpty(path, m.log)
+	if s.thumbPath != "" {
+		if err := os.Remove(s.thumbPath); err != nil {
+			m.log.Debug("fsm: could not delete a discarded recording's thumbnail", "path", s.thumbPath, "err", err)
+		}
+	}
 	if _, err := m.store.DeleteSession(background, s.surrogateID); err != nil {
 		m.log.Warn("fsm: could not drop the journal of a discarded recording", "session", s.surrogateID, "err", err)
 	}
@@ -762,7 +771,39 @@ func (m *Machine) tagAndObserve(frame game.Frame) {
 
 	s.observe(&frame)
 	s.lastFrame = &frame
-	m.updateJournalSnapshot(s, "recording", "", "")
+	m.keepThumbnail(s, &frame)
+	m.updateJournalSnapshot(s, "recording", "", s.thumbPath)
+}
+
+// keepThumbnail takes a thumbnail now and then while a chapter is played. By the time a run is known to
+// be over the game is fading to black, so the picture has to come from before that.
+func (m *Machine) keepThumbnail(s *session, frame *game.Frame) {
+	now := m.clock.Nanos()
+	if frame.State != game.StateInRun || s.thumbDueNanos == 0 {
+		// The chapter opens with a fade as well, so it is given a moment first.
+		s.thumbDueNanos = now + thumbSettleNanos
+		return
+	}
+	if now < s.thumbDueNanos {
+		return
+	}
+	s.thumbDueNanos = now + thumbEveryNanos
+	m.takeThumbnail(s)
+}
+
+// takeThumbnail never fails the recording: without a new picture the last one stays.
+func (m *Machine) takeThumbnail(s *session) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			m.log.Warn("fsm: thumbnail capture failed unexpectedly", "panic", failure)
+		}
+	}()
+	path, err := m.thumbs.CaptureCurrentScene(s.surrogateID)
+	if err != nil {
+		m.log.Warn("fsm: thumbnail capture failed", "session", s.surrogateID, "err", err)
+		return
+	}
+	s.thumbPath = path
 }
 
 func (m *Machine) tag(s *session, frame *game.Frame) {
@@ -817,21 +858,20 @@ func (m *Machine) finalizeRecording() {
 	m.log.Info("fsm: recording finalized", "match_row", matchRowID, "markers", len(s.markers), "seconds", durationS)
 }
 
-// captureAndStop takes the thumbnail and then stops, in that order, and never loses the recording to
-// a failure in either: a missing thumbnail or video path still leaves a row with its markers.
+// captureAndStop stops the recording, after taking a thumbnail if the run was too short to have one. It
+// never loses the recording to a failure in either: a missing thumbnail or video path still leaves a
+// row with its markers.
 func (m *Machine) captureAndStop(s *session) (videoPath, thumbPath string) {
 	defer func() {
 		if failure := recover(); failure != nil {
-			m.log.Warn("fsm: thumbnail or stop failed unexpectedly, persisting without them", "panic", failure)
+			m.log.Warn("fsm: stop failed unexpectedly, persisting without the video", "panic", failure)
 		}
 	}()
 
-	thumb, err := m.thumbs.CaptureCurrentScene(s.surrogateID)
-	if err != nil {
-		m.log.Warn("fsm: thumbnail capture failed", "session", s.surrogateID, "err", err)
-	} else {
-		thumbPath = thumb
+	if s.thumbPath == "" {
+		m.takeThumbnail(s)
 	}
+	thumbPath = s.thumbPath
 	videoPath = m.stopRecordingWithRetry()
 	return videoPath, thumbPath
 }
