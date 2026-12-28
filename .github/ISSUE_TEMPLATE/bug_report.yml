@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: App version
-      description: The version in the installer filename, e.g. 0.1.13
+      description: The version at the bottom of the sidebar, e.g. 0.1.0
     validations:
       required: true
   - type: input
@@ -26,6 +26,6 @@ body:
     attributes:
       label: Logs
       description: >-
-        Attach or paste the tail of the logs from `%APPDATA%\dota-recorder\log\`
+        Attach or paste the tail of the logs from `%APPDATA%\ravenswatch-recorder\log\`
         (one log file for the whole app). For black or missing recordings,
-        mention whether the sidebar showed a capture warning during the match.
+        mention whether the sidebar showed a capture warning during the run.
