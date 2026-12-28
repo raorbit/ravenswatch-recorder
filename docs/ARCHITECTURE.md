@@ -37,8 +37,8 @@ log also holds other players' names and network details, so never commit one who
 `Profile_1.ob` is the engine's own binary format. Every record opens with `11 11 BB AA` and a number
 for its kind. Two kinds are read:
 
-- **8, a hero:** 16 bytes of id, a flag, `8.0` as a float, then runs, wins and losses as 32-bit
-  numbers. Runs can exceed wins plus losses.
+- **8, a hero:** 16 bytes of id, a flag, the hero's level as a float (8 is the highest seen), then runs,
+  wins and losses as 32-bit numbers. Runs can exceed wins plus losses.
 - **12, the last run:** two numbers, then the hero's slot. Both numbers are 3 on Nightmare, the only
   difficulty seen, so the difficulty is taken only while they agree.
 

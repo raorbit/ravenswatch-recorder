@@ -160,7 +160,11 @@ func (w *Watcher) take(path string, seen stamp, data []byte) {
 		return
 	}
 	outcome, ok := game.OutcomeBetween(before, after)
-	if !ok || w.outcome != nil {
+	if !ok {
+		w.log.Info("outcome: the save changed without telling how one run went", "run", w.runID)
+		return
+	}
+	if w.outcome != nil {
 		return
 	}
 	if w.runID == 0 || !w.over {

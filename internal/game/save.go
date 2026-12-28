@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"math"
 )
 
 // The save is the engine's own binary format, undocumented. What is read of it was worked out by
@@ -20,9 +21,10 @@ const (
 	heroRecordKind    = 8
 	lastRunRecordKind = 12
 
-	// maxRuns, maxDifficulty and maxHeroSlot are sanity bounds: a number past them means the bytes
+	// maxRuns, maxHeroLevel, maxDifficulty and maxHeroSlot are sanity bounds: a number past them means the bytes
 	// aren't what they look like.
 	maxRuns       = 1_000_000
+	maxHeroLevel  = 1000
 	maxDifficulty = 10
 	maxHeroSlot   = 63
 )
@@ -79,13 +81,15 @@ func ParseProfile(data []byte) (Profile, error) {
 	return profile, nil
 }
 
-// heroRecord reads a hero's record: a 16-byte id, a flag, the number 8 as a float, then the totals.
+// heroRecord reads a hero's record: a 16-byte id, a flag, the hero's level as a
+// float whose fraction is the progress to the next (8 is the highest seen), then the totals.
 func heroRecord(b []byte) (string, Counters, bool) {
 	if len(b) < 36 {
 		return "", Counters{}, false
 	}
 	flag := binary.LittleEndian.Uint32(b[16:])
-	if flag > 1 || binary.LittleEndian.Uint32(b[20:]) != 0x41000000 {
+	level := math.Float32frombits(binary.LittleEndian.Uint32(b[20:]))
+	if flag > 1 || !(level >= 0 && level <= maxHeroLevel) { // written so that NaN fails too
 		return "", Counters{}, false
 	}
 	runs := binary.LittleEndian.Uint32(b[24:])
