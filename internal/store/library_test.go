@@ -6,34 +6,19 @@ import (
 	"testing"
 )
 
-// seed is one row of the bucket fixture; every column the buckets read is spelled out.
-type seed struct {
-	kind, enrichment string
-	lobby, mode      *int
-}
-
 type bucketFixture struct {
 	store *Store
 
-	ranked, unranked, turbo, abilityDraft, manual, clip, pending, failed, gsiOnly int64
-
-	event, eventLobbyOnly, eventModeOnly, eventFailed int64
+	enriched, starred, pending, failed, adopted, other int64
 }
 
 func newBucketFixture(t *testing.T) *bucketFixture {
 	t.Helper()
 	s := openMigratedForTest(t)
 	playedAt := int64(1_000)
-	insert := func(row seed) int64 {
+	insert := func(kind, enrichment string, starred bool) int64 {
 		id, err := s.InsertMatch(ctx, NewMatch{
-			RecordKind:      row.kind,
-			EnrichmentState: row.enrichment,
-			Hero:            "rubick",
-			Result:          "win",
-			LobbyType:       row.lobby,
-			GameMode:        row.mode,
-			PlayedAt:        &playedAt,
-			CreatedAt:       1_000,
+			RecordKind: kind, EnrichmentState: enrichment, Result: "win", Starred: starred, PlayedAt: &playedAt, CreatedAt: 1_000,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -41,21 +26,13 @@ func newBucketFixture(t *testing.T) *bucketFixture {
 		return id
 	}
 	return &bucketFixture{
-		store:        s,
-		ranked:       insert(seed{"match", "enriched", intPtr(7), intPtr(22)}),
-		unranked:     insert(seed{"match", "enriched", intPtr(0), intPtr(22)}),
-		turbo:        insert(seed{"match", "enriched", intPtr(0), intPtr(23)}),
-		abilityDraft: insert(seed{"match", "enriched", intPtr(0), intPtr(18)}),
-		manual:       insert(seed{"manual", "gsi_only", nil, nil}),
-		clip:         insert(seed{"clip", "gsi_only", nil, nil}),
-		pending:      insert(seed{"match", "pending", intPtr(0), intPtr(22)}),
-		failed:       insert(seed{"match", "failed", intPtr(7), intPtr(22)}),
-		gsiOnly:      insert(seed{"match", "gsi_only", intPtr(0), intPtr(22)}),
-
-		event:          insert(seed{"match", "enriched", intPtr(12), intPtr(19)}),
-		eventLobbyOnly: insert(seed{"match", "enriched", intPtr(12), intPtr(22)}),
-		eventModeOnly:  insert(seed{"match", "enriched", intPtr(0), intPtr(19)}),
-		eventFailed:    insert(seed{"match", "failed", intPtr(12), intPtr(19)}),
+		store:    s,
+		enriched: insert("match", "enriched", false),
+		starred:  insert("match", "enriched", true),
+		pending:  insert("match", "pending", false),
+		failed:   insert("match", "failed", false),
+		adopted:  insert("match", "adopted", false),
+		other:    insert("clip", "adopted", true),
 	}
 }
 
@@ -79,17 +56,9 @@ func TestEachBucketHoldsExactlyItsMatches(t *testing.T) {
 		bucket string
 		want   []int64
 	}{
-		{"Ranked", []int64{f.ranked}},
-		// The crux: a Turbo game whose lobby isn't 7 must not leak into Unranked, and neither must
-		// an event game or a match that hasn't been enriched.
-		{"Unranked", []int64{f.unranked}},
-		{"Turbo", []int64{f.turbo}},
-		{"AbilityDraft", []int64{f.abilityDraft}},
-		// The event lobby or the event game mode alone is enough, and so is a failed enrichment.
-		{"Event", []int64{f.event, f.eventLobbyOnly, f.eventModeOnly, f.eventFailed}},
-		{"Manual", []int64{f.manual}},
-		{"Clips", []int64{f.clip}},
-		{"Unsorted", []int64{f.pending, f.failed, f.gsiOnly}},
+		{"Runs", []int64{f.enriched, f.starred, f.pending, f.failed, f.adopted}},
+		{"Starred", []int64{f.starred}},
+		{"Unsorted", []int64{f.pending, f.failed, f.adopted}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.bucket, func(t *testing.T) {
@@ -102,7 +71,7 @@ func TestEachBucketHoldsExactlyItsMatches(t *testing.T) {
 
 func TestBucketNamesAreCaseInsensitive(t *testing.T) {
 	f := newBucketFixture(t)
-	if got := f.ids(t, MatchFilter{Bucket: " ranked "}); !reflect.DeepEqual(got, []int64{f.ranked}) {
+	if got := f.ids(t, MatchFilter{Bucket: " starred "}); !reflect.DeepEqual(got, []int64{f.starred}) {
 		t.Fatalf("ids = %v", got)
 	}
 }
@@ -130,16 +99,13 @@ func TestAnUnknownBucketIsEmptyRatherThanEverything(t *testing.T) {
 	}
 }
 
-func TestResultAndHeroFiltersNarrowABucket(t *testing.T) {
+func TestAResultFilterNarrowsABucket(t *testing.T) {
 	f := newBucketFixture(t)
-	if got := f.ids(t, MatchFilter{Bucket: "Ranked", Result: "win", Query: "RUBI"}); !reflect.DeepEqual(got, []int64{f.ranked}) {
+	if got := f.ids(t, MatchFilter{Bucket: "Starred", Result: "win"}); !reflect.DeepEqual(got, []int64{f.starred}) {
 		t.Fatalf("ids = %v", got)
 	}
-	if got := f.ids(t, MatchFilter{Bucket: "Ranked", Result: "loss"}); len(got) != 0 {
+	if got := f.ids(t, MatchFilter{Bucket: "Starred", Result: "loss"}); len(got) != 0 {
 		t.Fatalf("a loss filter returned %v", got)
-	}
-	if got := f.ids(t, MatchFilter{Bucket: "Ranked", Query: "puck"}); len(got) != 0 {
-		t.Fatalf("a hero filter returned %v", got)
 	}
 }
 

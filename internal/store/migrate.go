@@ -18,12 +18,6 @@ var migrationFiles embed.FS
 // shippedScriptNames lists the migrations in version order: a script's position is its version.
 var shippedScriptNames = []string{
 	"V1__init.sql",
-	"V2__enrich_retry.sql",
-	"V3__recording_journal.sql",
-	"V4__clips.sql",
-	"V5__clip_starred.sql",
-	"V6__clip_generation_started.sql",
-	"V7__matches_dota_match_id_not_unique.sql",
 }
 
 // LatestVersion is the schema version this build migrates to.
@@ -49,8 +43,7 @@ func shippedScripts() []script {
 }
 
 // Migrate brings the schema to LatestVersion. Migrations are forward-only and keyed on PRAGMA
-// user_version, so a database that is already current is left untouched: that is what lets a 0.1.x
-// database open as it is at cut-over.
+// user_version, so a database that is already current is left untouched.
 func (s *Store) Migrate(ctx context.Context) error {
 	return s.migrateTo(ctx, LatestVersion, shippedScripts())
 }

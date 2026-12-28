@@ -13,29 +13,11 @@ type bucket struct {
 	predicate string
 }
 
-// eventPredicate picks out a seasonal event game, such as Midway. OpenDota marks one with the event
-// lobby (12), the event game mode (19), or both, so either is enough. The retention sweep evicts these
-// first. It is NULL, so not true, for a match whose lobby and mode aren't known yet; an event game whose
-// enrichment failed has them, so it counts.
-const eventPredicate = `lobby_type = 12 OR game_mode = 19`
-
-// buckets are not a partition. A match that hasn't been enriched only ever shows under Unsorted and
-// never defaults into Unranked, and Turbo, Ability Draft and Event are carved out of Unranked.
+// buckets are not a partition: a starred recording is in Runs too.
 var buckets = []bucket{
-	{"Ranked", `enrichment_state = 'enriched' AND lobby_type = 7`},
-	{"Unranked", `enrichment_state = 'enriched' AND record_kind = 'match'
-		AND (lobby_type IS NULL OR lobby_type NOT IN (7, 12))
-		AND (game_mode IS NULL OR game_mode NOT IN (23, 18, 19))`},
-	{"Turbo", `game_mode = 23`},
-	{"AbilityDraft", `game_mode = 18`},
-	{"Event", eventPredicate},
-	{"Manual", `record_kind = 'manual'`},
-	{"Clips", `record_kind = 'clip'`},
-	// An event game keeps its category even when the player couldn't be found in it, as in one that was
-	// only watched, so it isn't unsorted.
-	{"Unsorted", `record_kind = 'match' AND enrichment_state IN ('pending', 'failed', 'gsi_only')
-		AND (lobby_type IS NULL OR lobby_type <> 12)
-		AND (game_mode IS NULL OR game_mode <> 19)`},
+	{"Runs", `record_kind = 'match'`},
+	{"Starred", `record_kind = 'match' AND starred = 1`},
+	{"Unsorted", `record_kind = 'match' AND enrichment_state <> 'enriched'`},
 }
 
 func findBucket(key string) (bucket, bool) {
@@ -54,8 +36,6 @@ type MatchFilter struct {
 	Bucket string
 	// Result is matched exactly, for example win or loss.
 	Result string
-	// Query is a case-insensitive substring of the hero.
-	Query string
 	// From and To are inclusive bounds on when the match was played, in wall-clock milliseconds.
 	From *int64
 	To   *int64
@@ -77,10 +57,6 @@ func (s *Store) FindMatches(ctx context.Context, filter MatchFilter) ([]Match, e
 	if result := strings.TrimSpace(filter.Result); result != "" {
 		query.WriteString(` AND result = ?`)
 		args = append(args, result)
-	}
-	if search := strings.TrimSpace(filter.Query); search != "" {
-		query.WriteString(` AND lower(hero) LIKE ?`)
-		args = append(args, "%"+strings.ToLower(search)+"%")
 	}
 	if filter.From != nil {
 		query.WriteString(` AND COALESCE(played_at, created_at) >= ?`)

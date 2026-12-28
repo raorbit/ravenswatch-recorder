@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -98,23 +99,32 @@ func backups(t *testing.T, dir string, contains string) []string {
 	return out
 }
 
+// withOneMore is the shipped scripts and a next one, for what only shows on a database that is behind.
+func withOneMore() []script {
+	next := LatestVersion + 1
+	return append(shippedScripts(), script{fmt.Sprintf("V%d__next.sql", next), fmt.Sprintf(`
+CREATE TABLE next_version (id INTEGER PRIMARY KEY);
+PRAGMA user_version = %d;
+`, next)})
+}
+
 // The backup taken before a migration must include what is still only in the WAL, or a rollback to
 // it would lose the most recent commits.
 func TestPreMigrationBackupIncludesCommittedWalPages(t *testing.T) {
 	dir := t.TempDir()
 	s := openUnmigrated(t, filepath.Join(dir, "test.sqlite"))
-	if err := s.migrateTo(ctx, 2, shippedScripts()); err != nil {
+	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, s.writer, "CREATE TABLE backup_probe (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
 	exec(t, s.writer, "INSERT INTO backup_probe (name) VALUES ('before')")
 
-	if err := s.Migrate(ctx); err != nil {
+	if err := s.migrateTo(ctx, LatestVersion+1, withOneMore()); err != nil {
 		t.Fatal(err)
 	}
 
-	// Only the v2 backup: staging the fresh file may or may not leave a v0 one.
-	found := backups(t, dir, ".v2.")
+	// Only the last one: staging the fresh file may or may not leave a v0 one.
+	found := backups(t, dir, fmt.Sprintf(".v%d.", LatestVersion))
 	if len(found) != 1 {
 		t.Fatalf("backups = %v, want one", found)
 	}
@@ -204,7 +214,7 @@ func TestFailingMigrationRollsBackAndStillReenablesForeignKeys(t *testing.T) {
 func TestPreexistingOrphanDoesNotBlockTheMigration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.sqlite")
 	s := openUnmigrated(t, path)
-	if err := s.migrateTo(ctx, LatestVersion-1, shippedScripts()); err != nil {
+	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := sql.Open(driverName, path)
@@ -216,8 +226,8 @@ func TestPreexistingOrphanDoesNotBlockTheMigration(t *testing.T) {
 	exec(t, raw, "PRAGMA foreign_keys = OFF")
 	exec(t, raw, "INSERT INTO markers (match_id, type, video_offset_s) VALUES (999, 'death', 1.0)")
 
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatalf("Migrate: %v", err)
+	if err := s.migrateTo(ctx, LatestVersion+1, withOneMore()); err != nil {
+		t.Fatalf("migrate: %v", err)
 	}
 
 	if !s.Ready() {
@@ -226,59 +236,12 @@ func TestPreexistingOrphanDoesNotBlockTheMigration(t *testing.T) {
 	if got := queryInt(t, s.writer, "PRAGMA foreign_keys"); got != 1 {
 		t.Errorf("foreign_keys = %d, want 1", got)
 	}
-	if got := queryInt(t, s.writer, "PRAGMA user_version"); got != LatestVersion {
-		t.Errorf("user_version = %d, want %d", got, LatestVersion)
+	if got := queryInt(t, s.writer, "PRAGMA user_version"); got != LatestVersion+1 {
+		t.Errorf("user_version = %d, want %d", got, LatestVersion+1)
 	}
 	if got := queryInt(t, s.writer, "SELECT COUNT(*) FROM markers WHERE match_id = 999"); got != 1 {
 		t.Errorf("orphan rows = %d, want the old orphan left as found", got)
 	}
-}
-
-// seedV6MatchesWithChildren populates every matches column on one row (ids deliberately sparse, so
-// an id-renumbering copy would show), a pending row mid-backoff, a manual row with no match id, and
-// markers, pauses and clips hanging off them.
-func seedV6MatchesWithChildren(t *testing.T, db *sql.DB) {
-	t.Helper()
-	exec(t, db, `
-INSERT INTO matches (
-  id, dota_match_id, record_kind, enrichment_state, hero,
-  kills, deaths, assists, gpm, xpm, net_worth, last_hits,
-  result, lobby_type, game_mode, rank_tier, mmr_delta, duration_s,
-  record_started_wall_ms, played_at, video_path, thumb_path, file_size_bytes,
-  starred, created_at, enrich_attempts, enrich_next_after_ms
-) VALUES
-  (5, 8100000001, 'match', 'done', 'npc_dota_hero_puck',
-   7, 3, 12, 540, 610, 18500, 210,
-   'win', 7, 22, 54, 25, 2400,
-   1700000000000, 1700000000, 'C:/vods/a.mp4', 'C:/vods/a.jpg', 123456789,
-   1, 1700000001000, 1, NULL),
-  (9, 8100000002, 'match', 'pending', 'npc_dota_hero_axe',
-   NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-   NULL, NULL, NULL, NULL, NULL, NULL,
-   1700000500000, NULL, 'C:/vods/b.mp4', NULL, NULL,
-   0, 1700000501000, 2, 1700000999000),
-  (12, NULL, 'manual', 'pending', NULL,
-   NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-   NULL, NULL, NULL, NULL, NULL, NULL,
-   1700001000000, NULL, 'C:/vods/c.mp4', NULL, 42,
-   0, 1700001001000, 0, NULL)`)
-	exec(t, db, `
-INSERT INTO markers (id, match_id, type, video_offset_s, game_clock, label, source) VALUES
-  (100, 5, 'death', 61.5, 120, NULL, 'gsi'),
-  (101, 5, 'kill', 300.25, 360, 'first blood', 'gsi'),
-  (102, 9, 'death', 10.0, NULL, NULL, 'manual')`)
-	exec(t, db, `
-INSERT INTO pauses (id, match_id, start_wall, end_wall) VALUES
-  (200, 5, 1700000100000, 1700000160000),
-  (201, 9, 1700000600000, NULL)`)
-	exec(t, db, `
-INSERT INTO clips (
-  id, parent_match_id, kind, trigger_reason, start_offset_s, end_offset_s, label,
-  video_path, thumb_path, file_size_bytes, status, error, created_at, starred,
-  generation_started_at
-) VALUES
-  (300, 9, 'auto', 'rampage', 100.0, 130.0, 'Rampage',
-   'C:/clips/r.mp4', NULL, 4567, 'ready', NULL, 1700000700000, 1, 1700000699000)`)
 }
 
 type schemaSnapshot struct {
@@ -296,100 +259,7 @@ func snapshotSchema(t *testing.T, db *sql.DB) schemaSnapshot {
 	}
 }
 
-// V7 rebuilds matches to shed the UNIQUE on dota_match_id. Every row must survive with its id and
-// values, the column layout must carry over, and no child row may be lost to the DROP TABLE.
-func TestV7RebuildKeepsEveryMatchIDAndChildRow(t *testing.T) {
-	s := openUnmigrated(t, filepath.Join(t.TempDir(), "test.sqlite"))
-	if err := s.migrateTo(ctx, 6, shippedScripts()); err != nil {
-		t.Fatal(err)
-	}
-	seedV6MatchesWithChildren(t, s.writer)
-
-	before := snapshotSchema(t, s.writer)
-	if len(before.matches) != 3 || len(before.markers) != 3 || len(before.pauses) != 2 || len(before.clips) != 1 {
-		t.Fatalf("seed = %d matches, %d markers, %d pauses, %d clips", len(before.matches), len(before.markers), len(before.pauses), len(before.clips))
-	}
-
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	after := snapshotSchema(t, s.writer)
-	if !reflect.DeepEqual(after, before) {
-		t.Fatalf("the rebuild changed the data\nbefore: %v\nafter:  %v", before, after)
-	}
-	if got := queryInt(t, s.writer, "PRAGMA user_version"); got != 7 {
-		t.Fatalf("user_version = %d, want 7", got)
-	}
-}
-
-// The children reference matches by name, so after the rename they must bind to the rebuilt table
-// with ON DELETE CASCADE intact.
-func TestChildForeignKeysStillCascadeIntoTheRebuiltMatchesTable(t *testing.T) {
-	s := openUnmigrated(t, filepath.Join(t.TempDir(), "test.sqlite"))
-	if err := s.migrateTo(ctx, 6, shippedScripts()); err != nil {
-		t.Fatal(err)
-	}
-	seedV6MatchesWithChildren(t, s.writer)
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	exec(t, s.writer, "DELETE FROM matches WHERE id = 9")
-
-	for query, want := range map[string]int{
-		"SELECT COUNT(*) FROM markers WHERE match_id = 9":      0,
-		"SELECT COUNT(*) FROM pauses WHERE match_id = 9":       0,
-		"SELECT COUNT(*) FROM clips WHERE parent_match_id = 9": 0,
-		"SELECT COUNT(*) FROM markers WHERE match_id = 5":      2,
-		"SELECT COUNT(*) FROM pauses WHERE match_id = 5":       1,
-	} {
-		if got := queryInt(t, s.writer, query); got != want {
-			t.Errorf("%s = %d, want %d", query, got, want)
-		}
-	}
-}
-
-// The point of V7: a split match has several recordings, and every part keeps the match id.
-func TestSeveralRecordingsCanShareOneDotaMatchIDAfterV7(t *testing.T) {
-	s := openUnmigrated(t, filepath.Join(t.TempDir(), "test.sqlite"))
-	if err := s.migrateTo(ctx, 6, shippedScripts()); err != nil {
-		t.Fatal(err)
-	}
-	const insertPart = "INSERT INTO matches (dota_match_id, record_kind, created_at) VALUES (8100000333, 'match', 1)"
-	exec(t, s.writer, insertPart)
-	if _, err := s.writer.ExecContext(ctx, insertPart); err == nil || !strings.Contains(err.Error(), "UNIQUE") {
-		t.Fatalf("precondition: V6 must still enforce the UNIQUE, got %v", err)
-	}
-
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	exec(t, s.writer, insertPart)
-	exec(t, s.writer, insertPart)
-	if got := queryInt(t, s.writer, "SELECT COUNT(*) FROM matches WHERE dota_match_id = 8100000333"); got != 3 {
-		t.Fatalf("rows = %d, want 3", got)
-	}
-}
-
-// The UNIQUE's implicit autoindex goes away with the rebuild, so V7 replaces it with a plain index.
-func TestV7IndexesDotaMatchIDWithoutUniqueness(t *testing.T) {
-	s := openMigratedForTest(t)
-
-	indexes := rows(t, s.writer, `SELECT name, "unique" FROM pragma_index_list('matches')`)
-	want := [][]any{{"idx_matches_dota_match_id", int64(0)}}
-	if !reflect.DeepEqual(indexes, want) {
-		t.Fatalf("indexes = %v, want %v", indexes, want)
-	}
-	columns := rows(t, s.writer, "SELECT name FROM pragma_index_info('idx_matches_dota_match_id')")
-	if !reflect.DeepEqual(columns, [][]any{{"dota_match_id"}}) {
-		t.Fatalf("index columns = %v", columns)
-	}
-}
-
-// Reopening a current database applies nothing and backs nothing up, which is what makes a 0.1.x
-// database open untouched at cut-over: its user_version is already the latest.
+// Reopening a current database applies nothing and backs nothing up.
 func TestCurrentDatabaseOpensUntouched(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.sqlite")
@@ -397,8 +267,8 @@ func TestCurrentDatabaseOpensUntouched(t *testing.T) {
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	seedV7 := "INSERT INTO matches (id, created_at) VALUES (1, 1)"
-	exec(t, s.writer, seedV7)
+	seed := "INSERT INTO matches (id, created_at) VALUES (1, 1)"
+	exec(t, s.writer, seed)
 	before := snapshotSchema(t, s.writer)
 	already := len(backups(t, dir, ""))
 	if err := s.Close(); err != nil {

@@ -8,22 +8,18 @@ import (
 
 // NewMatch is a matches row to insert. Absent strings and nil numbers are stored as NULL.
 type NewMatch struct {
-	DotaMatchID         *int64
-	RecordKind          string // defaults to "match"
-	EnrichmentState     string // defaults to "pending"
-	Hero                string
-	Kills               *int
-	Deaths              *int
-	Assists             *int
-	Gpm                 *int
-	Xpm                 *int
-	NetWorth            *int
-	LastHits            *int
-	Result              string
-	LobbyType           *int
-	GameMode            *int
-	RankTier            *int
-	MmrDelta            *int
+	RunID           *int64
+	RecordKind      string // defaults to "match"
+	EnrichmentState string // defaults to "pending"
+	// Hero is the id the save knows the hero by, and HeroSlot its place on the selection screen.
+	Hero     string
+	HeroSlot *int
+	Result   string
+	// Difficulty is the save's number for it: 3 is Nightmare.
+	Difficulty *int
+	// Level is the last level reached, as the game names it, and Chapter its place in the run from 1.
+	Level               string
+	Chapter             *int
 	DurationS           *int
 	PlayedAt            *int64
 	VideoPath           string
@@ -40,9 +36,8 @@ type Match struct {
 	NewMatch
 }
 
-const matchColumns = `id, dota_match_id, record_kind, enrichment_state, hero,
-	kills, deaths, assists, gpm, xpm, net_worth, last_hits,
-	result, lobby_type, game_mode, rank_tier, mmr_delta, duration_s,
+const matchColumns = `id, run_id, record_kind, enrichment_state, hero, hero_slot,
+	result, difficulty, level, chapter, duration_s,
 	played_at, video_path, thumb_path, file_size_bytes, starred, created_at,
 	record_started_wall_ms`
 
@@ -66,17 +61,13 @@ func insertMatch(ctx context.Context, db dbtx, m NewMatch) (int64, error) {
 		enrichment = "pending"
 	}
 	result, err := db.ExecContext(ctx, `INSERT INTO matches (
-			dota_match_id, record_kind, enrichment_state, hero,
-			kills, deaths, assists, gpm, xpm, net_worth, last_hits,
-			result, lobby_type, game_mode, rank_tier, mmr_delta, duration_s,
+			run_id, record_kind, enrichment_state, hero, hero_slot,
+			result, difficulty, level, chapter, duration_s,
 			record_started_wall_ms,
 			played_at, video_path, thumb_path, file_size_bytes, starred, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		nullableInt64(m.DotaMatchID), kind, enrichment, nullableString(m.Hero),
-		nullableInt(m.Kills), nullableInt(m.Deaths), nullableInt(m.Assists), nullableInt(m.Gpm),
-		nullableInt(m.Xpm), nullableInt(m.NetWorth), nullableInt(m.LastHits),
-		nullableString(m.Result), nullableInt(m.LobbyType), nullableInt(m.GameMode), nullableInt(m.RankTier),
-		nullableInt(m.MmrDelta), nullableInt(m.DurationS),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		nullableInt64(m.RunID), kind, enrichment, nullableString(m.Hero), nullableInt(m.HeroSlot),
+		nullableString(m.Result), nullableInt(m.Difficulty), nullableString(m.Level), nullableInt(m.Chapter), nullableInt(m.DurationS),
 		nullableInt64(m.RecordStartedWallMs),
 		nullableInt64(m.PlayedAt), nullableString(m.VideoPath), nullableString(m.ThumbPath),
 		nullableInt64(m.FileSizeBytes), boolToInt(m.Starred), m.CreatedAt)
@@ -129,35 +120,26 @@ func (s *Store) FindAllMatches(ctx context.Context) ([]Match, error) {
 
 func scanMatch(rows *sql.Rows) (Match, error) {
 	var (
-		out                                                     Match
-		hero, result, videoPath, thumbPath                      sql.NullString
-		dotaMatchID, kills, deaths, assists, gpm, xpm, netWorth sql.NullInt64
-		lastHits, lobbyType, gameMode, rankTier, mmrDelta       sql.NullInt64
-		durationS, playedAt, fileSize, recordStarted            sql.NullInt64
-		starred                                                 int
+		out                                          Match
+		hero, result, level, videoPath, thumbPath    sql.NullString
+		runID, heroSlot, difficulty, chapter         sql.NullInt64
+		durationS, playedAt, fileSize, recordStarted sql.NullInt64
+		starred                                      int
 	)
-	err := rows.Scan(&out.ID, &dotaMatchID, &out.RecordKind, &out.EnrichmentState, &hero,
-		&kills, &deaths, &assists, &gpm, &xpm, &netWorth, &lastHits,
-		&result, &lobbyType, &gameMode, &rankTier, &mmrDelta, &durationS,
+	err := rows.Scan(&out.ID, &runID, &out.RecordKind, &out.EnrichmentState, &hero, &heroSlot,
+		&result, &difficulty, &level, &chapter, &durationS,
 		&playedAt, &videoPath, &thumbPath, &fileSize, &starred, &out.CreatedAt,
 		&recordStarted)
 	if err != nil {
 		return Match{}, err
 	}
-	out.DotaMatchID = int64OrNil(dotaMatchID)
+	out.RunID = int64OrNil(runID)
 	out.Hero = hero.String
-	out.Kills = intOrNil(kills)
-	out.Deaths = intOrNil(deaths)
-	out.Assists = intOrNil(assists)
-	out.Gpm = intOrNil(gpm)
-	out.Xpm = intOrNil(xpm)
-	out.NetWorth = intOrNil(netWorth)
-	out.LastHits = intOrNil(lastHits)
+	out.HeroSlot = intOrNil(heroSlot)
 	out.Result = result.String
-	out.LobbyType = intOrNil(lobbyType)
-	out.GameMode = intOrNil(gameMode)
-	out.RankTier = intOrNil(rankTier)
-	out.MmrDelta = intOrNil(mmrDelta)
+	out.Difficulty = intOrNil(difficulty)
+	out.Level = level.String
+	out.Chapter = intOrNil(chapter)
 	out.DurationS = intOrNil(durationS)
 	out.PlayedAt = int64OrNil(playedAt)
 	out.VideoPath = videoPath.String
@@ -231,7 +213,7 @@ type Marker struct {
 	Source       string
 }
 
-// InsertMarker writes a marker and returns its id. A blank source means a live GSI marker.
+// InsertMarker writes a marker and returns its id. A blank source means one read from the game's log.
 func (s *Store) InsertMarker(ctx context.Context, matchID int64, kind string, videoOffsetS float64, gameClock *int, label, source string) (int64, error) {
 	return insertMarker(ctx, s.writer, matchID, kind, videoOffsetS, gameClock, label, source)
 }
@@ -243,7 +225,7 @@ func (t *Tx) InsertMarker(ctx context.Context, matchID int64, kind string, video
 
 func insertMarker(ctx context.Context, db dbtx, matchID int64, kind string, videoOffsetS float64, gameClock *int, label, source string) (int64, error) {
 	if source == "" {
-		source = "gsi"
+		source = "log"
 	}
 	result, err := db.ExecContext(ctx, `INSERT INTO markers (match_id, type, video_offset_s, game_clock, label, source)
 		VALUES (?, ?, ?, ?, ?, ?)`, matchID, kind, videoOffsetS, nullableInt(gameClock), nullableString(label), source)

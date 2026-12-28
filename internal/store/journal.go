@@ -15,15 +15,13 @@ type Session struct {
 	SessionID             string
 	SurrogateID           string
 	State                 string
-	DotaMatchID           *int64
-	Hero                  string
+	RunID                 *int64
+	Level                 string
+	Chapter               *int
 	RecordConfirmedWallMs int64
 	RecordStartedWallMs   int64
 	LastFrameWallMs       *int64
 	LastGameState         string
-	Kills                 *int
-	Deaths                *int
-	Assists               *int
 	VideoPath             string
 	ThumbPath             string
 	OpenedAt              int64
@@ -33,13 +31,11 @@ type Session struct {
 // Snapshot is the part of a session that changes as a recording runs.
 type Snapshot struct {
 	State           string
-	DotaMatchID     *int64
-	Hero            string
+	RunID           *int64
+	Level           string
+	Chapter         *int
 	LastFrameWallMs *int64
 	LastGameState   string
-	Kills           *int
-	Deaths          *int
-	Assists         *int
 	VideoPath       string
 	ThumbPath       string
 	UpdatedAt       int64
@@ -61,18 +57,18 @@ type EventRow struct {
 	Event
 }
 
-const sessionColumns = `session_id, surrogate_id, state, dota_match_id, hero,
+const sessionColumns = `session_id, surrogate_id, state, run_id, level, chapter,
 	record_confirmed_wall_ms, record_started_wall_ms, last_frame_wall_ms,
-	last_game_state, kills, deaths, assists, video_path, thumb_path,
+	last_game_state, video_path, thumb_path,
 	opened_at, updated_at`
 
 // OpenSession writes the journal row for a recording that just started.
 func (s *Store) OpenSession(ctx context.Context, row Session) error {
 	_, err := s.writer.ExecContext(ctx, `INSERT INTO recording_session (`+sessionColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		row.SessionID, row.SurrogateID, row.State, nullableInt64(row.DotaMatchID), nullableString(row.Hero),
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		row.SessionID, row.SurrogateID, row.State, nullableInt64(row.RunID), nullableString(row.Level), nullableInt(row.Chapter),
 		row.RecordConfirmedWallMs, row.RecordStartedWallMs, nullableInt64(row.LastFrameWallMs),
-		nullableString(row.LastGameState), nullableInt(row.Kills), nullableInt(row.Deaths), nullableInt(row.Assists),
+		nullableString(row.LastGameState),
 		nullableString(row.VideoPath), nullableString(row.ThumbPath), row.OpenedAt, row.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("open recording session %s: %w", row.SessionID, err)
@@ -83,13 +79,12 @@ func (s *Store) OpenSession(ctx context.Context, row Session) error {
 // UpdateSnapshot rewrites a session's mutable fields and returns the rows changed.
 func (s *Store) UpdateSnapshot(ctx context.Context, sessionID string, snapshot Snapshot) (int64, error) {
 	result, err := s.writer.ExecContext(ctx, `UPDATE recording_session SET
-			state = ?, dota_match_id = ?, hero = ?, last_frame_wall_ms = ?,
-			last_game_state = ?, kills = ?, deaths = ?, assists = ?,
+			state = ?, run_id = ?, level = ?, chapter = ?, last_frame_wall_ms = ?,
+			last_game_state = ?,
 			video_path = ?, thumb_path = ?, updated_at = ?
 		WHERE session_id = ?`,
-		snapshot.State, nullableInt64(snapshot.DotaMatchID), nullableString(snapshot.Hero),
+		snapshot.State, nullableInt64(snapshot.RunID), nullableString(snapshot.Level), nullableInt(snapshot.Chapter),
 		nullableInt64(snapshot.LastFrameWallMs), nullableString(snapshot.LastGameState),
-		nullableInt(snapshot.Kills), nullableInt(snapshot.Deaths), nullableInt(snapshot.Assists),
 		nullableString(snapshot.VideoPath), nullableString(snapshot.ThumbPath), snapshot.UpdatedAt, sessionID)
 	if err != nil {
 		return 0, fmt.Errorf("update recording session %s: %w", sessionID, err)
@@ -130,24 +125,22 @@ func (s *Store) FindUnfinished(ctx context.Context) ([]Session, error) {
 
 func scanSession(rows *sql.Rows) (Session, error) {
 	var (
-		out                                                  Session
-		hero, lastGameState, videoPath, thumbPath            sql.NullString
-		dotaMatchID, lastFrameWallMs, kills, deaths, assists sql.NullInt64
+		out                                        Session
+		level, lastGameState, videoPath, thumbPath sql.NullString
+		runID, chapter, lastFrameWallMs            sql.NullInt64
 	)
-	err := rows.Scan(&out.SessionID, &out.SurrogateID, &out.State, &dotaMatchID, &hero,
+	err := rows.Scan(&out.SessionID, &out.SurrogateID, &out.State, &runID, &level, &chapter,
 		&out.RecordConfirmedWallMs, &out.RecordStartedWallMs, &lastFrameWallMs,
-		&lastGameState, &kills, &deaths, &assists, &videoPath, &thumbPath,
+		&lastGameState, &videoPath, &thumbPath,
 		&out.OpenedAt, &out.UpdatedAt)
 	if err != nil {
 		return Session{}, err
 	}
-	out.DotaMatchID = int64OrNil(dotaMatchID)
-	out.Hero = hero.String
+	out.RunID = int64OrNil(runID)
+	out.Level = level.String
+	out.Chapter = intOrNil(chapter)
 	out.LastFrameWallMs = int64OrNil(lastFrameWallMs)
 	out.LastGameState = lastGameState.String
-	out.Kills = intOrNil(kills)
-	out.Deaths = intOrNil(deaths)
-	out.Assists = intOrNil(assists)
 	out.VideoPath = videoPath.String
 	out.ThumbPath = thumbPath.String
 	return out, nil

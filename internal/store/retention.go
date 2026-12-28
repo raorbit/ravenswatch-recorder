@@ -6,19 +6,16 @@ import (
 )
 
 // FindMatchSweepCandidates returns the unstarred matches that still have a recording, in the order
-// the retention sweep evicts them: event games before the rest, in each of those losses before the
-// rest, and oldest first within that. A match with no known result isn't taken for a loss. Matches
-// played at or after recentSinceMs come last of all, oldest first whatever they are, so a game just
-// played is never evicted while an older one could be.
+// the retention sweep evicts them: losses first, and oldest first within that. A match with no known
+// result isn't taken for a loss. Matches played at or after recentSinceMs come last of all, oldest
+// first whatever they are, so a run just played is never evicted while an older one could be.
 func (s *Store) FindMatchSweepCandidates(ctx context.Context, recentSinceMs int64) ([]Match, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT `+matchColumns+` FROM matches
 		WHERE starred = 0 AND video_path IS NOT NULL
 		ORDER BY CASE
-				WHEN COALESCE(played_at, created_at) >= ? THEN 4
-				WHEN (`+eventPredicate+`) AND result = 'loss' THEN 0
-				WHEN `+eventPredicate+` THEN 1
-				WHEN result = 'loss' THEN 2
-				ELSE 3
+				WHEN COALESCE(played_at, created_at) >= ? THEN 2
+				WHEN result = 'loss' THEN 0
+				ELSE 1
 			END,
 			COALESCE(played_at, created_at) ASC, id ASC`, recentSinceMs)
 	if err != nil {
@@ -38,10 +35,10 @@ func (s *Store) FindMatchSweepCandidates(ctx context.Context, recentSinceMs int6
 }
 
 // AdoptedBefore reports whether m is one of the rows FindAdoptedBefore returns for createdBeforeMs:
-// an unstarred gsi_only match row created before it that still holds a video. It is that query's
+// an unstarred adopted match row created before it that still holds a video. It is that query's
 // filter for a retention pass that already has the row in hand.
 func (m Match) AdoptedBefore(createdBeforeMs int64) bool {
-	return m.RecordKind == "match" && m.EnrichmentState == "gsi_only" && m.VideoPath != "" &&
+	return m.RecordKind == "match" && m.EnrichmentState == "adopted" && m.VideoPath != "" &&
 		!m.Starred && m.CreatedAt < createdBeforeMs
 }
 

@@ -41,13 +41,13 @@ func insertClipWithStatus(t *testing.T, s *Store, parent int64, videoPath, statu
 
 func TestFindAdoptedBeforeSelectsOnlyUnstarredAdoptedMatchesWithAVideoFromBeforeTheCutoff(t *testing.T) {
 	s := openMigratedForTest(t)
-	older := insertAdopted(t, s, "match", "gsi_only", `C:\v\a.mp4`, false, 1_000)
-	adopted := insertAdopted(t, s, "match", "gsi_only", `C:\v\b.mp4`, false, 2_000)
-	insertAdopted(t, s, "match", "gsi_only", `C:\v\c.mp4`, true, 1_000)  // starred
-	insertAdopted(t, s, "match", "gsi_only", "", false, 1_000)           // no video
-	insertAdopted(t, s, "match", "gsi_only", `C:\v\d.mp4`, false, 5_000) // at the cutoff
-	insertAdopted(t, s, "match", "pending", `C:\v\e.mp4`, false, 1_000)  // recorded
-	insertAdopted(t, s, "manual", "gsi_only", `C:\v\f.mp4`, false, 1_000)
+	older := insertAdopted(t, s, "match", "adopted", `C:\v\a.mp4`, false, 1_000)
+	adopted := insertAdopted(t, s, "match", "adopted", `C:\v\b.mp4`, false, 2_000)
+	insertAdopted(t, s, "match", "adopted", `C:\v\c.mp4`, true, 1_000)  // starred
+	insertAdopted(t, s, "match", "adopted", "", false, 1_000)           // no video
+	insertAdopted(t, s, "match", "adopted", `C:\v\d.mp4`, false, 5_000) // at the cutoff
+	insertAdopted(t, s, "match", "pending", `C:\v\e.mp4`, false, 1_000) // recorded
+	insertAdopted(t, s, "manual", "adopted", `C:\v\f.mp4`, false, 1_000)
 
 	rows, err := s.FindAdoptedBefore(ctx, 5_000)
 	if err != nil {
@@ -60,25 +60,25 @@ func TestFindAdoptedBeforeSelectsOnlyUnstarredAdoptedMatchesWithAVideoFromBefore
 
 func TestDeleteAdoptedDeletesOnlyABareRowThatIsStillAdoptedUnstarredAndUnmoved(t *testing.T) {
 	s := openMigratedForTest(t)
-	bare := insertAdopted(t, s, "match", "gsi_only", `C:\v\a.mp4`, false, 1_000)
-	starred := insertAdopted(t, s, "match", "gsi_only", `C:\v\b.mp4`, false, 1_000)
+	bare := insertAdopted(t, s, "match", "adopted", `C:\v\a.mp4`, false, 1_000)
+	starred := insertAdopted(t, s, "match", "adopted", `C:\v\b.mp4`, false, 1_000)
 	if _, err := s.SetMatchStarred(ctx, starred, true); err != nil {
 		t.Fatal(err)
 	}
-	moved := insertAdopted(t, s, "match", "gsi_only", `C:\v\c.mp4`, false, 1_000)
+	moved := insertAdopted(t, s, "match", "adopted", `C:\v\c.mp4`, false, 1_000)
 	if _, err := s.UpdateVideoPath(ctx, moved, `D:\archive\c.mp4`, ""); err != nil {
 		t.Fatal(err)
 	}
 	recorded := insertAdopted(t, s, "match", "enriched", `C:\v\d.mp4`, false, 1_000)
-	marked := insertAdopted(t, s, "match", "gsi_only", `C:\v\e.mp4`, false, 1_000)
+	marked := insertAdopted(t, s, "match", "adopted", `C:\v\e.mp4`, false, 1_000)
 	if _, err := s.InsertMarker(ctx, marked, "kill", 1, nil, "Kill", "gsi"); err != nil {
 		t.Fatal(err)
 	}
-	paused := insertAdopted(t, s, "match", "gsi_only", `C:\v\f.mp4`, false, 1_000)
+	paused := insertAdopted(t, s, "match", "adopted", `C:\v\f.mp4`, false, 1_000)
 	if _, err := s.InsertPause(ctx, paused, 1_000, int64Ptr(2_000)); err != nil {
 		t.Fatal(err)
 	}
-	clipped := insertAdopted(t, s, "match", "gsi_only", `C:\v\g.mp4`, false, 1_000)
+	clipped := insertAdopted(t, s, "match", "adopted", `C:\v\g.mp4`, false, 1_000)
 	insertClipWithStatus(t, s, clipped, `C:\v\clips\g.mp4`, "ready")
 
 	want := map[int64]bool{bare: true}
@@ -111,14 +111,14 @@ func TestDeleteAdoptedDeletesOnlyABareRowThatIsStillAdoptedUnstarredAndUnmoved(t
 
 func TestDropAdoptedVideoKeepsTheRowAndItsClipsAndRefusesWhileAClipIsStillToBeCut(t *testing.T) {
 	s := openMigratedForTest(t)
-	clipped := insertAdopted(t, s, "match", "gsi_only", `C:\v\a.mp4`, false, 1_000)
+	clipped := insertAdopted(t, s, "match", "adopted", `C:\v\a.mp4`, false, 1_000)
 	clipID := insertClipWithStatus(t, s, clipped, `C:\v\clips\a.mp4`, "ready")
-	pending := insertAdopted(t, s, "match", "gsi_only", `C:\v\b.mp4`, false, 1_000)
+	pending := insertAdopted(t, s, "match", "adopted", `C:\v\b.mp4`, false, 1_000)
 	insertClipWithStatus(t, s, pending, "", "pending")
-	generating := insertAdopted(t, s, "match", "gsi_only", `C:\v\c.mp4`, false, 1_000)
+	generating := insertAdopted(t, s, "match", "adopted", `C:\v\c.mp4`, false, 1_000)
 	insertClipWithStatus(t, s, generating, "", "generating")
-	starred := insertAdopted(t, s, "match", "gsi_only", `C:\v\d.mp4`, true, 1_000)
-	moved := insertAdopted(t, s, "match", "gsi_only", `C:\v\e.mp4`, false, 1_000)
+	starred := insertAdopted(t, s, "match", "adopted", `C:\v\d.mp4`, true, 1_000)
+	moved := insertAdopted(t, s, "match", "adopted", `C:\v\e.mp4`, false, 1_000)
 	if _, err := s.UpdateVideoPath(ctx, moved, `D:\archive\e.mp4`, ""); err != nil {
 		t.Fatal(err)
 	}

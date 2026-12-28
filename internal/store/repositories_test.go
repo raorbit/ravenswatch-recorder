@@ -29,15 +29,13 @@ func TestOpenUpdateAppendFindAndDeleteSession(t *testing.T) {
 		SessionID:             "session-1",
 		SurrogateID:           "surrogate-1",
 		State:                 "recording",
-		DotaMatchID:           int64Ptr(123),
-		Hero:                  "npc_dota_hero_puck",
+		RunID:                 int64Ptr(123),
+		Level:                 "Map_Avalon",
+		Chapter:               intPtr(3),
 		RecordConfirmedWallMs: 1_000,
 		RecordStartedWallMs:   1_000,
 		LastFrameWallMs:       int64Ptr(1_250),
-		LastGameState:         "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS",
-		Kills:                 intPtr(1),
-		Deaths:                intPtr(0),
-		Assists:               intPtr(3),
+		LastGameState:         "IN_RUN",
 		OpenedAt:              900,
 		UpdatedAt:             1_250,
 	})
@@ -47,13 +45,11 @@ func TestOpenUpdateAppendFindAndDeleteSession(t *testing.T) {
 
 	updated, err := s.UpdateSnapshot(ctx, "session-1", Snapshot{
 		State:           "stopping",
-		DotaMatchID:     int64Ptr(123),
-		Hero:            "npc_dota_hero_puck",
+		RunID:           int64Ptr(123),
+		Level:           "Map_Avalon",
+		Chapter:         intPtr(3),
 		LastFrameWallMs: int64Ptr(2_000),
-		LastGameState:   "DOTA_GAMERULES_STATE_POST_GAME",
-		Kills:           intPtr(2),
-		Deaths:          intPtr(1),
-		Assists:         intPtr(5),
+		LastGameState:   "RUN_OVER",
 		VideoPath:       "D:/vods/puck.mp4",
 		ThumbPath:       "D:/vods/puck.jpg",
 		UpdatedAt:       2_100,
@@ -86,7 +82,7 @@ func TestOpenUpdateAppendFindAndDeleteSession(t *testing.T) {
 	}
 	got := sessions[0]
 	if got.SessionID != "session-1" || got.State != "stopping" || got.VideoPath != "D:/vods/puck.mp4" ||
-		got.LastGameState != "DOTA_GAMERULES_STATE_POST_GAME" || *got.Kills != 2 || *got.Deaths != 1 || *got.Assists != 5 {
+		got.LastGameState != "RUN_OVER" || got.Level != "Map_Avalon" || *got.Chapter != 3 {
 		t.Fatalf("session = %+v", got)
 	}
 
@@ -126,8 +122,6 @@ func insertTestMatch(t *testing.T, s *Store, hero string) int64 {
 		EnrichmentState: "enriched",
 		Hero:            hero,
 		Result:          "win",
-		LobbyType:       intPtr(7),
-		GameMode:        intPtr(22),
 		DurationS:       intPtr(1800),
 		PlayedAt:        int64Ptr(1_000),
 		VideoPath:       "C:/v/" + hero + ".mp4",
@@ -150,8 +144,8 @@ func TestMarkersReturnInVideoOffsetOrder(t *testing.T) {
 		label  string
 		source string
 	}{
-		{"death", 120.5, intPtr(300), "first blood", "gsi"},
-		{"kill", 30.0, intPtr(90), "", "gsi"},
+		{"death", 120.5, intPtr(300), "first blood", "log"},
+		{"kill", 30.0, intPtr(90), "", "log"},
 		{"roshan", 75.25, nil, "rosh", "replay"},
 	} {
 		if _, err := s.InsertMarker(ctx, match, m.kind, m.offset, m.clock, m.label, m.source); err != nil {
@@ -181,7 +175,7 @@ func TestMarkersReturnInVideoOffsetOrder(t *testing.T) {
 	}
 }
 
-func TestMarkerSourceDefaultsToGsi(t *testing.T) {
+func TestMarkerSourceDefaultsToTheLog(t *testing.T) {
 	s := openMigratedForTest(t)
 	match := insertTestMatch(t, s, "puck")
 
@@ -193,7 +187,7 @@ func TestMarkerSourceDefaultsToGsi(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].Source != "gsi" {
+	if got[0].Source != "log" {
 		t.Fatalf("source = %q", got[0].Source)
 	}
 }
@@ -203,7 +197,7 @@ func TestMarkersAreScopedToTheirMatch(t *testing.T) {
 	match := insertTestMatch(t, s, "puck")
 	other := insertTestMatch(t, s, "lina")
 	for _, id := range []int64{match, other} {
-		if _, err := s.InsertMarker(ctx, id, "kill", 10, intPtr(30), "", "gsi"); err != nil {
+		if _, err := s.InsertMarker(ctx, id, "kill", 10, intPtr(30), "", "log"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -258,10 +252,11 @@ func TestMatchRoundTripKeepsNullsAndValues(t *testing.T) {
 	s := openMigratedForTest(t)
 
 	id, err := s.InsertMatch(ctx, NewMatch{
-		DotaMatchID:         int64Ptr(8_100_000_001),
-		Hero:                "npc_dota_hero_puck",
-		Kills:               intPtr(7),
-		Deaths:              intPtr(0),
+		RunID:               int64Ptr(8_100_000_001),
+		Hero:                "puck",
+		HeroSlot:            intPtr(0),
+		Level:               "Map_Avalon",
+		Chapter:             intPtr(3),
 		DurationS:           intPtr(2400),
 		PlayedAt:            int64Ptr(1_700),
 		VideoPath:           "C:/v/a.mp4",
@@ -281,10 +276,10 @@ func TestMatchRoundTripKeepsNullsAndValues(t *testing.T) {
 	if got.RecordKind != "match" || got.EnrichmentState != "pending" {
 		t.Errorf("defaults = %q, %q", got.RecordKind, got.EnrichmentState)
 	}
-	if *got.DotaMatchID != 8_100_000_001 || got.Hero != "npc_dota_hero_puck" || *got.Kills != 7 || *got.Deaths != 0 {
+	if *got.RunID != 8_100_000_001 || got.Hero != "puck" || *got.HeroSlot != 0 || got.Level != "Map_Avalon" || *got.Chapter != 3 {
 		t.Errorf("match = %+v", got)
 	}
-	if got.Assists != nil || got.Gpm != nil || got.Result != "" {
+	if got.Difficulty != nil || got.Result != "" {
 		t.Errorf("nullable fields = %+v", got)
 	}
 	if *got.DurationS != 2400 || *got.PlayedAt != 1_700 || got.VideoPath != "C:/v/a.mp4" || got.ThumbPath != "C:/v/a.jpg" ||

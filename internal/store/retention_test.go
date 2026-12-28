@@ -221,62 +221,23 @@ func TestMatchSweepCandidatesAreUnstarredWithAVideoOldestFirst(t *testing.T) {
 	}
 }
 
-func TestMatchSweepCandidatesPutEventGamesThenLossesThenTheOldestFirst(t *testing.T) {
+func TestMatchSweepCandidatesPutLossesFirstAndRecentRunsLast(t *testing.T) {
 	s := openMigratedForTest(t)
-	insert := func(lobbyType, gameMode *int, result string, starred bool, playedAt int64) int64 {
+	insert := func(result string, starred bool, playedAt int64) int64 {
 		t.Helper()
-		id, err := s.InsertMatch(ctx, NewMatch{
-			RecordKind: "match", EnrichmentState: "enriched", LobbyType: lobbyType, GameMode: gameMode,
-			Result: result, PlayedAt: &playedAt, VideoPath: `C:\vods\a.mp4`, Starred: starred, CreatedAt: playedAt,
-		})
+		id, err := s.InsertMatch(ctx, NewMatch{Result: result, PlayedAt: &playedAt, VideoPath: `C:\vods\a.mp4`, Starred: starred, CreatedAt: playedAt})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
-	n := func(v int) *int { return &v }
-	// A NULL mode, lobby or result must not split a group: only its age orders a row within one.
-	win := insert(n(7), n(22), "win", false, 2_000)
-	unenriched := insert(nil, nil, "", false, 1_000)
-	newLoss := insert(n(7), n(22), "loss", false, 9_000)
-	oldLoss := insert(n(7), n(22), "loss", false, 8_000)
-	eventWin := insert(n(12), nil, "win", false, 4_000)
-	eventUnknown := insert(n(12), n(19), "", false, 3_000)
-	eventNewLoss := insert(n(12), n(19), "loss", false, 7_000)
-	eventOldLoss := insert(nil, n(19), "loss", false, 6_000)
-	insert(n(12), n(19), "loss", true, 500)
-
-	candidates, err := s.FindMatchSweepCandidates(ctx, math.MaxInt64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []int64
-	for _, m := range candidates {
-		got = append(got, m.ID)
-	}
-	if want := []int64{eventOldLoss, eventNewLoss, eventUnknown, eventWin, oldLoss, newLoss, unenriched, win}; !slices.Equal(got, want) {
-		t.Fatalf("candidates = %v, want %v", got, want)
-	}
-}
-
-func TestMatchSweepCandidatesPutRecentMatchesLastOldestFirst(t *testing.T) {
-	s := openMigratedForTest(t)
-	insert := func(lobbyType int, result string, playedAt int64) int64 {
-		t.Helper()
-		id, err := s.InsertMatch(ctx, NewMatch{
-			RecordKind: "match", EnrichmentState: "enriched", LobbyType: &lobbyType, Result: result,
-			PlayedAt: &playedAt, VideoPath: `C:\vods\a.mp4`, CreatedAt: playedAt,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	recentEventLoss := insert(12, "loss", 7_000)
-	recentLoss := insert(7, "loss", 6_000)
-	recentWin := insert(7, "win", 5_000) // at the cutoff
-	oldWin := insert(7, "win", 4_999)
-	oldLoss := insert(7, "loss", 4_000)
+	recentLoss := insert("loss", false, 6_000)
+	recentWin := insert("win", false, 5_000) // at the cutoff
+	win := insert("win", false, 2_000)
+	unknown := insert("", false, 1_000)
+	newLoss := insert("loss", false, 4_000)
+	oldLoss := insert("loss", false, 3_000)
+	insert("loss", true, 500)
 
 	candidates, err := s.FindMatchSweepCandidates(ctx, 5_000)
 	if err != nil {
@@ -286,7 +247,7 @@ func TestMatchSweepCandidatesPutRecentMatchesLastOldestFirst(t *testing.T) {
 	for _, m := range candidates {
 		got = append(got, m.ID)
 	}
-	if want := []int64{oldLoss, oldWin, recentWin, recentLoss, recentEventLoss}; !slices.Equal(got, want) {
+	if want := []int64{oldLoss, newLoss, unknown, win, recentWin, recentLoss}; !slices.Equal(got, want) {
 		t.Fatalf("candidates = %v, want %v", got, want)
 	}
 }
@@ -355,13 +316,13 @@ func TestClipSweepCandidatesAreUnstarredWithAFileOldestFirst(t *testing.T) {
 // out exactly the rows FindAdoptedBefore does.
 func TestAdoptedBeforeAgreesWithFindAdoptedBefore(t *testing.T) {
 	s := openMigratedForTest(t)
-	insertAdopted(t, s, "match", "gsi_only", `C:\v\a.mp4`, false, 1_000)
-	insertAdopted(t, s, "match", "gsi_only", `C:\v\b.mp4`, false, 2_000)
-	insertAdopted(t, s, "match", "gsi_only", `C:\v\c.mp4`, true, 1_000)  // starred
-	insertAdopted(t, s, "match", "gsi_only", "", false, 1_000)           // no video
-	insertAdopted(t, s, "match", "gsi_only", `C:\v\d.mp4`, false, 5_000) // at the cutoff
-	insertAdopted(t, s, "match", "pending", `C:\v\e.mp4`, false, 1_000)  // recorded
-	insertAdopted(t, s, "manual", "gsi_only", `C:\v\f.mp4`, false, 1_000)
+	insertAdopted(t, s, "match", "adopted", `C:\v\a.mp4`, false, 1_000)
+	insertAdopted(t, s, "match", "adopted", `C:\v\b.mp4`, false, 2_000)
+	insertAdopted(t, s, "match", "adopted", `C:\v\c.mp4`, true, 1_000)  // starred
+	insertAdopted(t, s, "match", "adopted", "", false, 1_000)           // no video
+	insertAdopted(t, s, "match", "adopted", `C:\v\d.mp4`, false, 5_000) // at the cutoff
+	insertAdopted(t, s, "match", "pending", `C:\v\e.mp4`, false, 1_000) // recorded
+	insertAdopted(t, s, "manual", "adopted", `C:\v\f.mp4`, false, 1_000)
 
 	for _, cutoff := range []int64{math.MinInt64, 1_000, 5_000, math.MaxInt64} {
 		adopted, err := s.FindAdoptedBefore(ctx, cutoff)
