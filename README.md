@@ -43,7 +43,8 @@ and new, then shows the name. Geppetto, Merlin and Romeo are already known.
 ## What it can't know
 
 - **Deaths, revives and bosses** aren't in the game's log, which is why there is a marker key.
-- **Difficulty** is only certain for Nightmare. Another one shows as its number.
+- **Difficulty** has been checked for Twilight and Nightmare. Adventure and Darkness are named by their
+  place in the game's order.
 - **The result of a run** needs the save from before it and the one after it. A run gets none if the app
   wasn't running for both, or if the next run began before the game saved.
 

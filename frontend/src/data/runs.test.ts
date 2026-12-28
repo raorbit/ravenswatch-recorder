@@ -11,9 +11,10 @@ describe('heroLabel', () => {
 });
 
 describe('difficultyLabel', () => {
-  it('names only the difficulty that has been confirmed', () => {
+  it('names the known difficulties and shows any other as its number', () => {
     expect(difficultyLabel(3)).toBe('Nightmare');
-    expect(difficultyLabel(1)).toBe('Difficulty 1');
+    expect(difficultyLabel(1)).toBe('Twilight');
+    expect(difficultyLabel(4)).toBe('Difficulty 4');
     expect(difficultyLabel(null)).toBeNull();
   });
 });

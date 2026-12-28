@@ -9,8 +9,13 @@ export function heroLabel({ heroName, heroSlot }: Hero): string {
   return heroSlot !== null ? `Hero ${heroSlot}` : 'Unknown hero';
 }
 
-// The save numbers difficulties and only this one has been seen, so any other shows its number.
-const DIFFICULTIES: Record<number, string> = { 3: 'Nightmare' };
+// The save counts difficulties from 0. One a later update adds shows as its number.
+const DIFFICULTIES: Record<number, string> = {
+  0: 'Adventure',
+  1: 'Twilight',
+  2: 'Darkness',
+  3: 'Nightmare',
+};
 
 export function difficultyLabel(difficulty: number | null): string | null {
   if (difficulty === null) return null;
