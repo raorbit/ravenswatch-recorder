@@ -98,6 +98,11 @@ tasks:
       - npm --prefix frontend test
       - npm --prefix frontend run lint
 
+  install:
+    desc: Install the built app for this user, with a Start menu entry, or update it
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
+
   footprint:
     desc: Print the running app's memory footprint, process by process
     cmds:

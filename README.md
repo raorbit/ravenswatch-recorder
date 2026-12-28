@@ -18,15 +18,16 @@ It is made from [Dota 2 Recorder](https://github.com/raorbit/dota-recorder) and 
 - **Storage caps.** Past 50 GB (changeable) it deletes unstarred videos: losses first, then the
   oldest, with the last 7 days kept until nothing older is left. The run stays in the list.
 
-## Running it
+## Installing it
 
 ```powershell
-task fetch   # once: OBS and ffmpeg, about 280 MB, checksum-verified
-task build   # makes bin\ravenrec.exe
+task fetch     # once: OBS and ffmpeg, about 280 MB, checksum-verified
+task build     # makes bin\ravenrec.exe
+task install   # copies it to your Programs folder, adds a Start menu entry and starts it
 ```
 
-Start `bin\ravenrec.exe`. Keep it in `bin`: it finds OBS and ffmpeg in `build` beside it. There is no
-installer yet. **Settings → General → Launch at login** starts it hidden in the tray when you sign in.
+To update, quit it from the tray, then run `task build` and `task install` again.
+**Settings → General → Launch at login** starts it hidden in the tray when you sign in.
 
 Recordings go to `Videos\RavenswatchRec`. The library, settings and log are in
 `%APPDATA%\ravenswatch-recorder`.
