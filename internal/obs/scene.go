@@ -7,12 +7,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 const (
 	// SceneName is the OBS scene the recorder owns.
-	SceneName = "Dota"
+	SceneName = "Ravenswatch"
 
 	gameCaptureInput = "Game Capture"
 	gameCaptureKind  = "game_capture"
@@ -24,8 +24,8 @@ const (
 	// gameCaptureWindowMatch is OBS's title:class:exe window match. The real title and class are
 	// required: on an empty class OBS's window lookup returns null before it scores candidates by
 	// priority, so an exe-only match selects no window and every recording comes out black. The
-	// process-audio capture's exe-only "::dota2.exe" goes through a different path with no such guard.
-	gameCaptureWindowMatch = "Dota 2:SDL_app:dota2.exe"
+	// process-audio capture's exe-only "::Ravenswatch.exe" goes through a different path with no such guard.
+	gameCaptureWindowMatch = "Ravenswatch:OEngineWndClass:Ravenswatch.exe"
 
 	// windowPriorityExe re-binds capture by executable should the window title drift.
 	windowPriorityExe = 2
@@ -39,11 +39,11 @@ const (
 	kindInput       = "wasapi_input_capture"
 
 	// ownedPrefix names every input this app creates, so reconciling can diff and clean only its own.
-	ownedPrefix = "dotarec:"
+	ownedPrefix = "ravenrec:"
 
 	// probePrefix names the transient inputs created to enumerate a device or window. One should never
 	// outlive its enumeration, so any left over is an orphan.
-	probePrefix = "__dotarec_probe_audio_"
+	probePrefix = "__ravenrec_probe_audio_"
 )
 
 // kindToOBSKind maps a settings audio kind to its OBS input kind, or "" for an unknown one.
@@ -77,7 +77,7 @@ func ownedInputName(source settings.AudioSource) string {
 	return ownedPrefix + source.ID
 }
 
-// gameCaptureSettings pins capture to the Dota window. Create and re-lock share it so they can't
+// gameCaptureSettings pins capture to the game window. Create and re-lock share it so they can't
 // disagree.
 func gameCaptureSettings() map[string]any {
 	return map[string]any{
@@ -110,7 +110,7 @@ func clampVolume(volume int) int {
 	return max(0, min(100, volume))
 }
 
-// sceneMembership is the answer to whether Game Capture is an item of the Dota scene.
+// sceneMembership is the answer to whether Game Capture is an item of the recording scene.
 type sceneMembership int
 
 const (
@@ -144,7 +144,7 @@ func NewSceneConfigurer(store *settings.Store, logger *slog.Logger) *SceneConfig
 	return &SceneConfigurer{settings: store, log: logger}
 }
 
-// EnsureSceneReady makes the Dota scene, its Game Capture and the audio captures ready and activates
+// EnsureSceneReady makes the recording scene, its Game Capture and the audio captures ready and activates
 // the scene. Scene failures are fatal, while audio only degrades: video without audio is still useful.
 // audioApplied reports whether the audio captures were brought in line, so a failure there is retried
 // rather than taken as done.
@@ -193,7 +193,7 @@ func (s *SceneConfigurer) ensureGameCaptureInput(c client) error {
 		// A stale or hand-made input may be on any_fullscreen and hook the wrong window, so the lock
 		// is re-asserted on every connect. Not fatal: this overlays settings on what's there.
 		if err := c.SetInputSettings(gameCaptureInput, gameCaptureSettings(), requestTimeout); err != nil {
-			s.log.Warn("obs: could not re-lock Game Capture to dota2.exe", "err", err)
+			s.log.Warn("obs: could not re-lock Game Capture to Ravenswatch.exe", "err", err)
 		}
 		// Input names are global, so an existing one may live only in another scene, and then the
 		// recorded scene has no capture and comes out black.
@@ -214,7 +214,7 @@ func (s *SceneConfigurer) ensureGameCaptureInput(c client) error {
 	if err := c.CreateInput(SceneName, gameCaptureInput, gameCaptureKind, gameCaptureSettings(), requestTimeout); err != nil {
 		return fmt.Errorf("create %s: %w", gameCaptureInput, err)
 	}
-	s.log.Info("obs: created Game Capture locked to dota2.exe")
+	s.log.Info("obs: created Game Capture locked to Ravenswatch.exe")
 	return nil
 }
 
@@ -237,7 +237,7 @@ func (s *SceneConfigurer) fitGameCaptureToCanvas(c client) {
 	s.log.Info("obs: fit game capture to the canvas", "width", width, "height", height)
 }
 
-// ReconcileAudioInputs brings OBS's dotarec: inputs in line with the user's source list, or with attach
+// ReconcileAudioInputs brings OBS's ravenrec: inputs in line with the user's source list, or with attach
 // false removes them all. Removing rather than muting is what releases the device: a muted WASAPI
 // input still captures, and an idle OBS holding the output device was enough to stutter browser video.
 // Failures are per-source and don't stop the rest, but the ones that leave a wanted capture missing

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // readOnlyLibrary adds a read-only folder to the fixture's settings, as an import from 0.1.x does, and

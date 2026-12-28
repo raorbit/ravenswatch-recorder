@@ -311,7 +311,7 @@ var proxySession = sync.OnceValues(func() (uintptr, error) {
 			return 0, err
 		}
 	}
-	agent, err := windows.UTF16PtrFromString("dotarec")
+	agent, err := windows.UTF16PtrFromString("ravenrec")
 	if err != nil {
 		return 0, err
 	}

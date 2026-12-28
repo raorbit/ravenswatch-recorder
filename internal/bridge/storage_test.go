@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 func TestStorageUsageCountsClipBytesPerDriveAndInTheTotals(t *testing.T) {

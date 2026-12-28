@@ -2,7 +2,7 @@
 version: '3'
 
 vars:
-  MODULE: github.com/raorbit/dota-recorder-go
+  MODULE: github.com/raorbit/ravenswatch-recorder
   VERSION:
     sh: node -p "require('./frontend/package.json').version"
   # go test -race needs cgo, so it needs gcc. Without gcc the tests still run, just without the
@@ -17,11 +17,10 @@ tasks:
       - task --list
 
   fetch:
-    desc: Download OBS, ffmpeg and the hero portraits (pinned, sha256-verified)
+    desc: Download OBS and ffmpeg (pinned, sha256-verified)
     cmds:
       - go run ./tools/fetch-obs
       - go run ./tools/fetch-ffmpeg
-      - go run ./tools/fetch-hero-icons
 
   deps:
     desc: Install the frontend's npm dependencies
@@ -50,23 +49,23 @@ tasks:
     internal: true
     desc: Compile the exe's icon, manifest and file properties into a .syso the Go linker picks up
     cmds:
-      - wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out cmd/dotarec/wails_windows_amd64.syso
+      - wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out cmd/ravenrec/wails_windows_amd64.syso
 
   build:
-    desc: Build bin/dotarec.exe with the frontend embedded
+    desc: Build bin/ravenrec.exe with the frontend embedded (it runs from there, beside build/obs and build/ffmpeg)
     deps: [frontend, syso]
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X {{.MODULE}}/internal/appinfo.Version={{.VERSION}}" -o bin/dotarec.exe ./cmd/dotarec
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X {{.MODULE}}/internal/appinfo.Version={{.VERSION}}" -o bin/ravenrec.exe ./cmd/ravenrec
 
   build:debug:
-    desc: Build bin/dotarec-debug.exe, the release build with a WebView2 debugging port on 9333
+    desc: Build bin/ravenrec-debug.exe, the release build with a WebView2 debugging port on 9333
     deps: [frontend, syso]
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-H windowsgui -X {{.MODULE}}/internal/appinfo.Version={{.VERSION}}-debug -X {{.MODULE}}/internal/shell.debugBrowserArgs=--remote-debugging-port=9333" -o bin/dotarec-debug.exe ./cmd/dotarec
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-H windowsgui -X {{.MODULE}}/internal/appinfo.Version={{.VERSION}}-debug -X {{.MODULE}}/internal/shell.debugBrowserArgs=--remote-debugging-port=9333" -o bin/ravenrec-debug.exe ./cmd/ravenrec
 
   # Run by `wails3 dev` (build/config.yml), so it can't be internal. The dev build loads the frontend
   # from the Vite dev server.
@@ -75,7 +74,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go build -buildvcs=false -gcflags=all=-l -ldflags="-X {{.MODULE}}/internal/appinfo.Version={{.VERSION}}-dev -X {{.MODULE}}/internal/shell.debugBrowserArgs=--remote-debugging-port=9333" -o bin/dotarec-dev.exe ./cmd/dotarec
+      - go build -buildvcs=false -gcflags=all=-l -ldflags="-X {{.MODULE}}/internal/appinfo.Version={{.VERSION}}-dev -X {{.MODULE}}/internal/shell.debugBrowserArgs=--remote-debugging-port=9333" -o bin/ravenrec-dev.exe ./cmd/ravenrec
 
   dev:
     desc: Run the app with the Vite dev server and hot reload
@@ -98,37 +97,6 @@ tasks:
       - npm --prefix frontend run typecheck
       - npm --prefix frontend test
       - npm --prefix frontend run lint
-
-  package:
-    desc: Build the NSIS installer into bin/, with OBS and ffmpeg inside (run `task fetch` first)
-    deps: [build]
-    preconditions:
-      - sh: test -f build/obs/obs-portable/bin/64bit/obs64.exe
-        msg: OBS is missing from build/obs. Run `task fetch` first.
-      - sh: test -f build/ffmpeg/ffmpeg.exe
-        msg: ffmpeg is missing from build/ffmpeg. Run `task fetch` first.
-    cmds:
-      # Microsoft's WebView2 bootstrapper, for a Windows 10 that lacks the runtime.
-      - wails3 generate webview2bootstrapper -dir build/windows
-      - makensis -V2 -DVERSION={{.VERSION}} build/windows/installer.nsi
-
-  release:checksums:
-    desc: Write bin/checksums.txt and bin/latest.yml for this version's installer
-    cmds:
-      - go run ./tools/release checksums {{.CLI_ARGS}}
-
-  # Extra flags pass through: `task release:verify -- -latest 0.2.0` also checks the version is newer.
-  release:verify:
-    desc: Check the installer, checksums.txt and latest.yml are what the updaters need, and print the gh command
-    cmds:
-      - go run ./tools/release verify {{.CLI_ARGS}}
-
-  release:
-    desc: Build the installer, write checksums.txt and latest.yml and verify them (run `task fetch` first)
-    cmds:
-      - task: package
-      - task: release:checksums
-      - task: release:verify
 
   footprint:
     desc: Print the running app's memory footprint, process by process

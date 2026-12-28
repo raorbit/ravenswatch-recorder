@@ -1,5 +1,5 @@
 // Package shell is the desktop half of the app: the Wails application, the system tray, toasts and
-// the window's lifecycle. Only this package and cmd/dotarec may import Wails, so the core keeps
+// the window's lifecycle. Only this package and cmd/ravenrec may import Wails, so the core keeps
 // building without it and the window can still move into its own process if it ever has to.
 package shell
 
@@ -18,21 +18,20 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"github.com/wailsapp/wails/v3/pkg/w32"
 
-	"github.com/raorbit/dota-recorder-go/internal/appinfo"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/update"
+	"github.com/raorbit/ravenswatch-recorder/internal/appinfo"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/update"
 )
 
 // HiddenFlag starts the app in the tray with no window. The launch-at-login entry passes it.
 const HiddenFlag = "--hidden"
 
-// DryRunFlag ingests GSI and journals matches without ever starting OBS. It was how the app watched
-// matches an installed 0.1.x was recording, while the two had folders and ports of their own. Under
-// the identity they now share it can't run beside 0.1.x, dry run or not.
+// DryRunFlag follows the game and journals runs without ever starting OBS, to watch what the recorder
+// makes of a session without recording it.
 const DryRunFlag = "--dry-run"
 
-// windowClass names the app's Win32 windows. scripts/spike-gate.ps1 finds the tray by it.
-const windowClass = "DotarecWindow"
+// windowClass names the app's Win32 windows.
+const windowClass = "RavenrecWindow"
 
 const (
 	// memoryReleaseDelay gives WebView2's teardown time to finish before memory is handed back.

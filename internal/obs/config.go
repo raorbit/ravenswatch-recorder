@@ -17,9 +17,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 //go:embed profile-basic.ini
@@ -410,7 +410,7 @@ func (w *ConfigWriter) markFirstRunDone() {
 // every match, and an audio tick that landed in between read freed memory. A device nothing matches
 // means the pointer is never set. Present in OBS 32.1.2 and 33.0.3; the fix upstream is
 // obsproject/obs-studio#14309. It can't be blank, because OBS then keeps the default.
-const noMonitoringDevice = "dotarec-no-monitoring"
+const noMonitoringDevice = "ravenrec-no-monitoring"
 
 // utf8BOM is the byte-order mark OBS writes at the top of its config files.
 const utf8BOM = "\xEF\xBB\xBF"

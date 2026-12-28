@@ -8,9 +8,10 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
-	"github.com/raorbit/dota-recorder-go/internal/obs"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/hotkey"
+	"github.com/raorbit/ravenswatch-recorder/internal/obs"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 // A bad value here writes a broken OBS profile, and a broken profile means no OUTPUT_STARTED and every
@@ -19,11 +20,6 @@ var (
 	allowedFPS     = []int{30, 60}
 	allowedQuality = []string{"Stream", "HQ", "Lossless", "Small"}
 	allowedFormat  = []string{"hybrid_mp4", "fragmented_mp4", "mkv", "mov"}
-)
-
-const (
-	minClipPadding = 1
-	maxClipPadding = 60
 )
 
 // audioSourceJSON is an audio source on the wire, where a blank target is null.
@@ -43,19 +39,17 @@ type audioSourceJSON struct {
 // recording with it; null otherwise. The encoder still reads Auto, so the window says so beside it. It
 // is never stored, and a save that sends it back has it ignored, as the patch has no such field.
 type settingsView struct {
-	Resolution         string                     `json:"resolution"`
-	Encoder            string                     `json:"encoder"`
-	RetentionCapGB     int                        `json:"retentionCapGb"`
-	VideoDir           string                     `json:"videoDir"`
-	AccountID          *int64                     `json:"accountId"`
-	AudioSources       []audioSourceJSON          `json:"audioSources"`
-	FPS                int                        `json:"fps"`
-	Quality            string                     `json:"quality"`
-	Format             string                     `json:"format"`
-	StorageLocations   []settings.StorageLocation `json:"storageLocations"`
-	AutoClipOnRampage  bool                       `json:"autoClipOnRampage"`
-	ClipPaddingSeconds int                        `json:"clipPaddingSeconds"`
-	RecordDemoMatches  bool                       `json:"recordDemoMatches"`
+	Resolution       string                     `json:"resolution"`
+	Encoder          string                     `json:"encoder"`
+	RetentionCapGB   int                        `json:"retentionCapGb"`
+	VideoDir         string                     `json:"videoDir"`
+	AudioSources     []audioSourceJSON          `json:"audioSources"`
+	FPS              int                        `json:"fps"`
+	Quality          string                     `json:"quality"`
+	Format           string                     `json:"format"`
+	StorageLocations []settings.StorageLocation `json:"storageLocations"`
+	GameDir          string                     `json:"gameDir"`
+	MarkerHotkey     string                     `json:"markerHotkey"`
 
 	AutoEncoderFallbackFrom *string `json:"autoEncoderFallbackFrom"`
 }
@@ -92,40 +86,34 @@ func toSettingsView(s *settings.Settings) settingsView {
 		locations = []settings.StorageLocation{}
 	}
 	return settingsView{
-		Resolution:         s.Resolution,
-		Encoder:            s.Encoder,
-		RetentionCapGB:     s.RetentionCapGB,
-		VideoDir:           s.VideoDir,
-		AccountID:          s.AccountID,
-		AudioSources:       sources,
-		FPS:                s.FPS,
-		Quality:            s.Quality,
-		Format:             s.Format,
-		StorageLocations:   locations,
-		AutoClipOnRampage:  s.AutoClipOnRampage,
-		ClipPaddingSeconds: s.ClipPaddingSeconds,
-		RecordDemoMatches:  s.RecordDemoMatches,
+		Resolution:       s.Resolution,
+		Encoder:          s.Encoder,
+		RetentionCapGB:   s.RetentionCapGB,
+		VideoDir:         s.VideoDir,
+		AudioSources:     sources,
+		FPS:              s.FPS,
+		Quality:          s.Quality,
+		Format:           s.Format,
+		StorageLocations: locations,
+		GameDir:          s.GameDir,
+		MarkerHotkey:     s.MarkerHotkey,
 	}
 }
 
 // settingsPatch is a partial update, where null or absent means leave it alone. The two lists are full
-// replaces: null leaves the list, [] clears it. Clearing the account id needs its own flag, since a
-// null id already means leave it.
+// replaces: null leaves the list, [] clears it.
 type settingsPatch struct {
-	Resolution         *string                    `json:"resolution"`
-	Encoder            *string                    `json:"encoder"`
-	RetentionCapGB     *int                       `json:"retentionCapGb"`
-	VideoDir           *string                    `json:"videoDir"`
-	AccountID          *int64                     `json:"accountId"`
-	ClearAccountID     *bool                      `json:"clearAccountId"`
-	AudioSources       []settings.AudioSource     `json:"audioSources"`
-	FPS                *int                       `json:"fps"`
-	Quality            *string                    `json:"quality"`
-	Format             *string                    `json:"format"`
-	StorageLocations   []settings.StorageLocation `json:"storageLocations"`
-	AutoClipOnRampage  *bool                      `json:"autoClipOnRampage"`
-	ClipPaddingSeconds *int                       `json:"clipPaddingSeconds"`
-	RecordDemoMatches  *bool                      `json:"recordDemoMatches"`
+	Resolution       *string                    `json:"resolution"`
+	Encoder          *string                    `json:"encoder"`
+	RetentionCapGB   *int                       `json:"retentionCapGb"`
+	VideoDir         *string                    `json:"videoDir"`
+	AudioSources     []settings.AudioSource     `json:"audioSources"`
+	FPS              *int                       `json:"fps"`
+	Quality          *string                    `json:"quality"`
+	Format           *string                    `json:"format"`
+	StorageLocations []settings.StorageLocation `json:"storageLocations"`
+	GameDir          *string                    `json:"gameDir"`
+	MarkerHotkey     *string                    `json:"markerHotkey"`
 }
 
 func (s *Server) registerSettingsRoutes() {
@@ -147,11 +135,14 @@ func validateSimpleFields(patch *settingsPatch) error {
 	if patch.Format != nil && !slices.Contains(allowedFormat, *patch.Format) {
 		return badRequest("invalid format: %s (allowed: %v)", *patch.Format, allowedFormat)
 	}
-	// The renderer's Number() corrupts a pasted 64-bit SteamID into an imprecise float. A wrong id
-	// would have the tagger key the player's own kills and deaths off someone else.
-	clearing := patch.ClearAccountID != nil && *patch.ClearAccountID
-	if !clearing && patch.AccountID != nil && !gsi.IsValidAccountID(*patch.AccountID) {
-		return badRequest("invalid account id: %d (expected a 32-bit Dota account id)", *patch.AccountID)
+	if patch.MarkerHotkey != nil {
+		if _, err := hotkey.Parse(*patch.MarkerHotkey); err != nil {
+			return badRequest("invalid marker key: %v", err)
+		}
+	}
+	// Checked, since a wrong folder would record nothing and say nothing. Blank goes back to Steam's.
+	if patch.GameDir != nil && strings.TrimSpace(*patch.GameDir) != "" && !game.IsGameDir(strings.TrimSpace(*patch.GameDir)) {
+		return badRequest("%s isn't in that folder: %s", game.Exe, strings.TrimSpace(*patch.GameDir))
 	}
 	for _, source := range patch.AudioSources {
 		if !obs.IsAudioKind(source.Kind) {
@@ -411,7 +402,7 @@ func probeUsableDirectory(dir, label string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return badRequest("%s does not exist and could not be created: %s", label, dir)
 	}
-	probe, err := os.CreateTemp(dir, ".dotarec-write-probe*.tmp")
+	probe, err := os.CreateTemp(dir, ".ravenrec-write-probe*.tmp")
 	if err != nil {
 		return badRequest("%s is not writable: %s", label, dir)
 	}
@@ -445,11 +436,11 @@ func applyPatch(current *settings.Settings, patch *settingsPatch, videoDir *stri
 		current.VideoDir = *videoDir
 		settings.RecordPreviousVideoDir(current, outgoing)
 	}
-	if patch.ClearAccountID != nil && *patch.ClearAccountID {
-		current.AccountID = nil
-	} else if patch.AccountID != nil {
-		account := *patch.AccountID
-		current.AccountID = &account
+	if patch.GameDir != nil {
+		current.GameDir = strings.TrimSpace(*patch.GameDir)
+	}
+	if patch.MarkerHotkey != nil {
+		current.MarkerHotkey = strings.TrimSpace(*patch.MarkerHotkey)
 	}
 	if patch.AudioSources != nil {
 		current.AudioSources = patch.AudioSources
@@ -461,15 +452,5 @@ func applyPatch(current *settings.Settings, patch *settingsPatch, videoDir *stri
 	} else if videoDir != nil {
 		// A folder this patch landed the recordings on may have been a retained archive.
 		settings.RecordPreviousArchiveDirs(current, nil)
-	}
-	if patch.AutoClipOnRampage != nil {
-		current.AutoClipOnRampage = *patch.AutoClipOnRampage
-	}
-	if patch.ClipPaddingSeconds != nil {
-		// Clamped rather than refused: odd padding only changes how long a clip is.
-		current.ClipPaddingSeconds = min(maxClipPadding, max(minClipPadding, *patch.ClipPaddingSeconds))
-	}
-	if patch.RecordDemoMatches != nil {
-		current.RecordDemoMatches = *patch.RecordDemoMatches
 	}
 }

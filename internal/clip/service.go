@@ -1,6 +1,5 @@
 // Package clip cuts clips out of match recordings with ffmpeg, in the background and one at a time,
-// and tells the UI how each one is going. A clip is either manual, a stretch the user picked, or
-// auto, cut around a rampage when a match finalizes.
+// and tells the UI how each one is going. A clip is a stretch the user picked.
 //
 // A clip row starts pending, a worker claims it as generating, and it ends ready or failed. Every
 // step is a compare-and-set on the row, so a clip dispatched twice is cut once, and a worker that
@@ -20,9 +19,9 @@ import (
 	"sync"
 	"unicode/utf16"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const (
@@ -33,7 +32,7 @@ const (
 	maxLabelChars = 200
 
 	// queueCapacity is how many dispatched clips can wait for the worker. Past that a clip stays
-	// pending and the sweep picks it up, so a burst of rampages never blocks the state machine.
+	// pending and the sweep picks it up, so a burst of clips never blocks the caller.
 	queueCapacity = 50
 )
 
@@ -132,11 +131,6 @@ func New(opts Options) (*Service, error) {
 // label, and queues it. A *ValidationError is a request to refuse with its message.
 func (s *Service) CreateManual(ctx context.Context, parentMatchID int64, startS, endS float64, label string) (int64, error) {
 	return s.create(ctx, parentMatchID, startS, endS, "manual", "", label)
-}
-
-// CreateAuto is CreateManual for a clip the app decided on, such as a rampage.
-func (s *Service) CreateAuto(ctx context.Context, parentMatchID int64, startS, endS float64, triggerReason string) (int64, error) {
-	return s.create(ctx, parentMatchID, startS, endS, "auto", triggerReason, "")
 }
 
 func (s *Service) create(ctx context.Context, parentMatchID int64, startS, endS float64, kind, triggerReason, label string) (int64, error) {

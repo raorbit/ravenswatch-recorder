@@ -167,7 +167,7 @@ func TestIsReadOnlyCoversTheFolderAndNothingBesideIt(t *testing.T) {
 		`D:\OLD-LIBRARY\thumbs\match.jpg`: true,
 		`D:\old-library-2\match.mp4`:      false,
 		`C:\rec\match.mp4`:                false,
-		``:                                 false,
+		``:                                false,
 	}
 	for path, want := range cases {
 		if got := s.IsReadOnly(path); got != want {
@@ -179,13 +179,13 @@ func TestIsReadOnlyCoversTheFolderAndNothingBesideIt(t *testing.T) {
 func TestOverlapsReadOnlyCatchesTheFolderItsParentsAndItsChildren(t *testing.T) {
 	s := &Settings{ReadOnlyDirs: []string{`D:\media\old-library`}}
 	cases := map[string]bool{
-		`D:\media\old-library`:       true,
-		`d:\MEDIA\Old-Library\`:     true,
-		`D:\media\old-library\sub`:  true,
-		`D:\media`:                   true,
-		`D:\media\old-library-2`:     false,
-		`E:\media\old-library`:       false,
-		``:                           false,
+		`D:\media\old-library`:     true,
+		`d:\MEDIA\Old-Library\`:    true,
+		`D:\media\old-library\sub`: true,
+		`D:\media`:                 true,
+		`D:\media\old-library-2`:   false,
+		`E:\media\old-library`:     false,
+		``:                         false,
 	}
 	for dir, want := range cases {
 		if got := s.OverlapsReadOnly(dir); got != want {

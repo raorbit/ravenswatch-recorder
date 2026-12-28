@@ -68,7 +68,7 @@ func TestOnlyACancelledEndOfSessionIsHeldBackFromWails(t *testing.T) {
 // A later launch can't switch the running app between recording and a dry run, so asking for the
 // other mode is answered, not folded in.
 func TestALaunchAskingForTheOtherModeIsAnswered(t *testing.T) {
-	const exe = `C:\Program Files\Dota 2 Recorder Go\dotarec.exe`
+	const exe = `C:\Program Files\Ravenswatch Recorder Go\ravenrec.exe`
 	cases := []struct {
 		name   string
 		args   []string

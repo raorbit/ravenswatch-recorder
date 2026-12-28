@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
 )
 
 type fakeProcess struct {
@@ -157,7 +157,7 @@ func newSupervisorFixture(t *testing.T) *supervisorFixture {
 	f.connected.Store(true)
 	f.opts = SupervisorOptions{
 		Layout:     layout,
-		Port:       4466,
+		Port:       4486,
 		Password:   "pw",
 		Collection: "c",
 		Profile:    "p",
@@ -341,7 +341,7 @@ func TestSpawnsOBSWithTheExactPortableArgsAndWorkingDirectory(t *testing.T) {
 	want := []string{
 		"--portable", "--multi", "--minimize-to-tray", "--disable-updater", "--disable-missing-files-check",
 		"--collection", "c", "--profile", "p", "--scene", "s",
-		"--websocket_port", "4466", "--websocket_password", "pw", "--websocket_ipv4_only",
+		"--websocket_port", "4486", "--websocket_password", "pw", "--websocket_ipv4_only",
 	}
 	if !slices.Equal(f.spawner.args[0], want) {
 		t.Fatalf("args = %v", f.spawner.args[0])
@@ -968,11 +968,11 @@ func newManagerFixture(t *testing.T) *managerFixture {
 	f.health.SetConnected(true)
 	f.nanos.Store(1_000_000_000_000)
 	clk := clock.New(f.nanos.Load, func() int64 { return 1 })
-	demand := newDemand(gsi.NewHeartbeat(clk), f.health, f.machine, f.game.Load, clk, quietLog())
+	demand := newDemand(game.NewHeartbeat(clk), f.health, f.machine, f.game.Load, clk, quietLog())
 	f.manager = NewManager(ManagerOptions{
 		Layout:   layout,
 		Password: func() string { return "secret" },
-		Port:     func() int { return 4466 },
+		Port:     func() int { return 4486 },
 		Job:      &fakeJob{},
 		Demand:   demand,
 		Health:   f.health,
@@ -998,7 +998,7 @@ func TestTheManagerLaunchesOBSWithItsCredentialsOnceDotaIsUp(t *testing.T) {
 	f.spawner.mu.Lock()
 	args := f.spawner.args[0]
 	f.spawner.mu.Unlock()
-	if !slices.Contains(args, "secret") || !slices.Contains(args, "4466") || !slices.Contains(args, CollectionName) || !slices.Contains(args, SceneName) {
+	if !slices.Contains(args, "secret") || !slices.Contains(args, "4486") || !slices.Contains(args, CollectionName) || !slices.Contains(args, SceneName) {
 		t.Fatalf("args = %v", args)
 	}
 	waitFor(t, "the launch to finish", func() bool { return !f.manager.relauncher.IsLaunching() })

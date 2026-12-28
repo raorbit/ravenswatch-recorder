@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-Prints the memory footprint of a running Dota 2 Recorder, process by process.
+Prints the memory footprint of a running Ravenswatch Recorder, process by process.
 
 .DESCRIPTION
-Walks the process tree under the app's main process -- dotarec.exe, the WebView2 processes it hosts
+Walks the process tree under the app's main process -- ravenrec.exe, the WebView2 processes it hosts
 while the window is open (msedgewebview2.exe: the browser process and its renderer / GPU / utility
-helpers) and, while Dota runs, obs64 and ffmpeg -- and prints each one's working set (what Task
+helpers) and, while the game runs, obs64 and ffmpeg -- and prints each one's working set (what Task
 Manager's Memory column shows), private commit, thread count and role, plus totals and the number
 of WebView2 processes still alive. Read-only: it never touches the processes.
 
@@ -14,18 +14,14 @@ process's working set shrinks as Windows trims it, so compare like with like (fr
 idle-for-hours vs idle-for-hours).
 
 .PARAMETER ProcessName
-Image name (without .exe) of the app's main process. Default: dotarec, the Go app. Use
-'Dota 2 Recorder' to measure an installed 0.1.x for comparison (its Electron helpers and javaw core
-are recognised too).
+Image name (without .exe) of the app's main process. Default: ravenrec.
 
 .EXAMPLE
 powershell -NoProfile -File scripts/measure-footprint.ps1
 
-.EXAMPLE
-powershell -NoProfile -File scripts/measure-footprint.ps1 -ProcessName 'Dota 2 Recorder'
 #>
 param(
-  [string]$ProcessName = 'dotarec'
+  [string]$ProcessName = 'ravenrec'
 )
 
 $all = Get-CimInstance Win32_Process

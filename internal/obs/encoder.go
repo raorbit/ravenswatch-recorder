@@ -24,7 +24,7 @@ const (
 )
 
 // EncoderProbe picks the recording encoder from the installed GPU: a hardware encoder when one exists,
-// so recording doesn't take CPU from Dota, with x264 as the universal fallback. It's a vendor heuristic
+// so recording doesn't take CPU from the game, with x264 as the universal fallback. It's a vendor heuristic
 // over the GPU names, because a true capability check would need OBS running.
 //
 // Nothing here checks that the pick opens. Two things cover one that doesn't: OBS itself swaps the

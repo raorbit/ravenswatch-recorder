@@ -11,8 +11,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/raorbit/dota-recorder-go/internal/appinfo"
-	"github.com/raorbit/dota-recorder-go/tools/internal/fetch"
+	"github.com/raorbit/ravenswatch-recorder/internal/appinfo"
+	"github.com/raorbit/ravenswatch-recorder/tools/internal/fetch"
 )
 
 const (

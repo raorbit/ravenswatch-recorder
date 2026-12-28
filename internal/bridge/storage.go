@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // storageUsage is GET /storage/usage. Starred bytes are the ones retention never deletes.

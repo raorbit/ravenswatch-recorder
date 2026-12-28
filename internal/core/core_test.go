@@ -3,6 +3,8 @@ package core
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -12,59 +14,118 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
-	"github.com/raorbit/dota-recorder-go/internal/bridge"
-	"github.com/raorbit/dota-recorder-go/internal/retention"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/bridge"
+	"github.com/raorbit/ravenswatch-recorder/internal/retention"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 var background = context.Background()
 
 const testBridgeToken = "test-token"
 
-// noOpenDota is an address nothing listens on, for a test that must never reach the real OpenDota.
-const noOpenDota = "http://127.0.0.1:1"
-
-// openDotaStub answers every match lookup with 404, as OpenDota does for a match it hasn't parsed
-// yet, and counts the lookups.
-type openDotaStub struct {
-	server  *httptest.Server
-	lookups atomic.Int64
-	paths   sync.Map
+// fakeGame is an install folder in a temp folder, whose log and save the test writes the way the game
+// does, and a process that runs when the test says so.
+type fakeGame struct {
+	t       *testing.T
+	dir     string
+	running atomic.Bool
+	log     string
 }
 
-func newOpenDotaStub(t *testing.T) *openDotaStub {
+func newFakeGame(t *testing.T, dir string) *fakeGame {
 	t.Helper()
-	stub := &openDotaStub{}
-	stub.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stub.paths.Store(r.URL.Path, true)
-		stub.lookups.Add(1)
-		http.NotFound(w, r)
-	}))
-	t.Cleanup(stub.server.Close)
-	return stub
+	g := &fakeGame{t: t, dir: filepath.Join(dir, "Ravenswatch"), log: "logs_2026-12-27_23h-33m-30s.txt"}
+	for _, folder := range []string{"_Logs", "_Save"} {
+		if err := os.MkdirAll(filepath.Join(g.dir, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return g
+}
+
+const (
+	lobby     = "Lobby | Host: true | Enter | StateHeroSelection"
+	loading   = "LevelGs::StateLoadingResource - Loading level Map_Dark_Hills_LiveOps_Update5.level.ot"
+	playing   = "LevelGs::StateInGame"
+	nextLevel = "LevelGs::StateSpawnUiTransition"
+	loading2  = "LevelGs::StateLoadingResource - Loading level Map_Storm_Island_LiveOps_Update5.level.ot"
+	runOver   = "LevelGs::StateSpawnUiOut"
+)
+
+func (g *fakeGame) write(lines ...string) {
+	g.t.Helper()
+	file, err := os.OpenFile(filepath.Join(g.dir, "_Logs", g.log), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	defer file.Close()
+	for _, line := range lines {
+		if _, err := file.WriteString("00-01-00 INFO     | " + line + "\r\n"); err != nil {
+			g.t.Fatal(err)
+		}
+	}
+}
+
+// save writes Geppetto's totals the way the game lays them out, played on Nightmare.
+func (g *fakeGame) save(runs, wins, losses uint32) {
+	g.t.Helper()
+	mark := []byte{0x11, 0x11, 0xbb, 0xaa}
+	id, _ := hex.DecodeString("20fc95f8c0bc284cb897a304d43756b3")
+	data := binary.LittleEndian.AppendUint32(bytes.Clone(mark), 8)
+	data = append(data, id...)
+	for _, v := range []uint32{1, 0x41000000, runs, wins, losses} {
+		data = binary.LittleEndian.AppendUint32(data, v)
+	}
+	data = append(data, mark...)
+	for _, v := range []uint32{12, 3, 3, 6} {
+		data = binary.LittleEndian.AppendUint32(data, v)
+	}
+	if err := os.WriteFile(filepath.Join(g.dir, "_Save", "Profile_1.ob"), data, 0o644); err != nil {
+		g.t.Fatal(err)
+	}
+}
+
+// eventually waits for something the recorder does on its own time.
+func eventually(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("never happened: %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func startDryRun(t *testing.T, dir string) *Core {
 	t.Helper()
-	return startDryRunAgainst(t, dir, newOpenDotaStub(t).server.URL)
+	return startWithGame(t, dir, newFakeGame(t, dir))
 }
 
-func startDryRunAgainst(t *testing.T, dir, openDotaURL string) *Core {
+func startWithGame(t *testing.T, dir string, g *fakeGame) *Core {
 	t.Helper()
+	settings, err := json.Marshal(map[string]string{"gameDir": g.dir, "markerHotkey": ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "data", "settings.json"), settings, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	c, err := Start(Options{
 		DataDir:         filepath.Join(dir, "data"),
-		DatabasePath:    filepath.Join(dir, "data", "dota-recorder.sqlite"),
+		DatabasePath:    filepath.Join(dir, "data", "ravenswatch-recorder.sqlite"),
 		DefaultVideoDir: filepath.Join(dir, "video"),
 		DryRun:          true,
-		OpenDotaURL:     openDotaURL,
-		GSIPort:         3223,
+		GameRunning:     func() (bool, error) { return g.running.Load(), nil },
 		BridgeToken:     testBridgeToken,
 		Version:         "1.2.3",
 		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -76,95 +137,95 @@ func startDryRunAgainst(t *testing.T, dir, openDotaURL string) *Core {
 	return c
 }
 
-type replay struct {
-	t         *testing.T
-	url       string
-	timestamp int64
-}
-
-func newReplay(t *testing.T, c *Core) *replay {
-	t.Helper()
-	server := httptest.NewServer(c.GSIHandler())
-	t.Cleanup(server.Close)
-	return &replay{t: t, url: server.URL + "/gsi", timestamp: 1781827370}
-}
-
-type frameOptions struct {
-	gameState     string
-	kills, deaths int
-	clock         int
-}
-
-func (r *replay) post(o frameOptions) {
-	r.t.Helper()
-	r.timestamp++
-	body, err := json.Marshal(map[string]any{
-		"provider": map[string]any{"name": "Dota 2", "appid": 570, "version": 48, "timestamp": r.timestamp},
-		"map": map[string]any{
-			"name": "start", "matchid": "7891234567", "game_time": o.clock + 90, "clock_time": o.clock,
-			"game_state": "DOTA_GAMERULES_STATE_" + o.gameState, "paused": false, "win_team": "none",
-		},
-		"player": map[string]any{
-			"accountid": "123456789", "activity": "playing", "kills": o.kills, "deaths": o.deaths, "assists": 0,
-		},
-		"hero": map[string]any{"id": 6, "name": "npc_dota_hero_drow_ranger", "alive": true},
-	})
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	response, err := http.Post(r.url, "application/json", bytes.NewReader(body))
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		r.t.Fatalf("status = %d", response.StatusCode)
-	}
-}
-
-func TestADryRunMatchIsJournaledThenEndsAsARowWithItsMarkersAndNoVideo(t *testing.T) {
-	c := startDryRun(t, t.TempDir())
+// The whole of it, over the files the game writes: a run is recorded from its first loading screen to
+// its end, each chapter gets its marker, an open window hears of it, and the save written afterwards
+// says who was played and how it went.
+func TestARunIsRecordedAndThenGetsItsOutcome(t *testing.T) {
+	dir := t.TempDir()
+	g := newFakeGame(t, dir)
+	g.save(135, 12, 122)
+	c := startWithGame(t, dir, g)
 	if c.live != nil {
 		t.Fatal("a dry run must never build the OBS side")
 	}
-	match := newReplay(t, c)
+	state := func() string { return bridgeGet[bridge.StatusSnapshot](t, c, "/status").FSM.State }
+	if got := bridgeGet[bridge.StatusSnapshot](t, c, "/status"); got.Game.Connected || got.FSM.State != "IDLE" {
+		t.Fatalf("status before the game = %+v", got)
+	}
+	conn := dialBridge(t, c)
+	type heroes struct {
+		Heroes []struct{ Runs int } `json:"heroes"`
+	}
+	eventually(t, "the save is read", func() bool { return len(bridgeGet[heroes](t, c, "/game").Heroes) == 1 })
 
-	match.post(frameOptions{gameState: "HERO_SELECTION", clock: -75})
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", clock: 30})
+	g.running.Store(true)
+	g.write(lobby)
+	eventually(t, "the game is seen", func() bool { return c.Status().Game.Connected })
+	if got := state(); got != "IDLE" {
+		t.Fatalf("%s in the lobby", got)
+	}
+	g.write(loading)
+	eventually(t, "the recording starts", func() bool { return state() == "RECORDING" })
+	if unfinished, err := c.db.FindUnfinished(background); err != nil || len(unfinished) != 1 {
+		t.Fatalf("journal = %d rows, err = %v", len(unfinished), err)
+	}
+	g.write(playing, "Seed : 1329338093", nextLevel, loading2, playing, "Seed : 1329338093", runOver)
+	eventually(t, "the recording ends", func() bool { return state() == "IDLE" })
 
-	unfinished, err := c.db.FindUnfinished(background)
-	if err != nil || len(unfinished) != 1 {
+	type row struct {
+		ID         int64
+		RunID      int64
+		HeroName   *string
+		Result     *string
+		Difficulty *int
+		LevelName  string
+		Chapter    int
+	}
+	rows := bridgeGet[[]row](t, c, "/matches")
+	if len(rows) != 1 || rows[0].RunID != 1329338093 || rows[0].Chapter != 2 || rows[0].LevelName != "Storm Island" || rows[0].Result != nil {
+		t.Fatalf("rows = %+v", rows)
+	}
+	markers := bridgeGet[[]struct{ Type, Label string }](t, c, "/matches/"+strconv.FormatInt(rows[0].ID, 10)+"/markers")
+	if len(markers) != 2 || markers[0].Label != "Dark Hills" || markers[1].Label != "Storm Island" {
+		t.Fatalf("markers = %+v", markers)
+	}
+	if unfinished, err := c.db.FindUnfinished(background); err != nil || len(unfinished) != 0 {
 		t.Fatalf("journal = %d rows, err = %v", len(unfinished), err)
 	}
 
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", kills: 1, clock: 120})
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", kills: 2, clock: 210})
-	match.post(frameOptions{gameState: "POST_GAME", kills: 2, clock: 420})
+	g.write(lobby)
+	g.save(136, 13, 122)
+	eventually(t, "the outcome is read", func() bool { return bridgeGet[[]row](t, c, "/matches")[0].Result != nil })
+	got := bridgeGet[[]row](t, c, "/matches")[0]
+	if *got.Result != "win" || got.HeroName == nil || *got.HeroName != "Geppetto" || got.Difficulty == nil || *got.Difficulty != 3 {
+		t.Fatalf("row = %+v", got)
+	}
 
-	matches, err := c.db.FindAllMatches(background)
-	if err != nil || len(matches) != 1 {
-		t.Fatalf("matches = %d, err = %v", len(matches), err)
+	// The library has no poll: without these frames an open window would not show either.
+	for _, want := range []string{"match.recorded", "match.enriched"} {
+		for {
+			kind, _, err := readFrame(t, conn)
+			if err != nil {
+				t.Fatalf("no %s frame arrived: %v", want, err)
+			}
+			if kind == want {
+				break
+			}
+		}
 	}
-	row := matches[0]
-	if row.VideoPath != "" || row.ThumbPath != "" {
-		t.Errorf("video = %q, thumb = %q", row.VideoPath, row.ThumbPath)
-	}
-	if row.Hero != "npc_dota_hero_drow_ranger" {
-		t.Errorf("hero = %q", row.Hero)
-	}
-	if row.DotaMatchID == nil || *row.DotaMatchID != 7891234567 {
-		t.Errorf("match id = %v", row.DotaMatchID)
-	}
-	markers, err := c.db.FindMarkers(background, row.ID)
-	if err != nil || len(markers) != 2 {
-		t.Fatalf("markers = %v, err = %v", markers, err)
-	}
-	unfinished, err = c.db.FindUnfinished(background)
-	if err != nil || len(unfinished) != 0 {
-		t.Fatalf("journal = %d rows, err = %v", len(unfinished), err)
-	}
-	if c.machine.HasPendingOrphanedStop() {
-		t.Fatal("a dry run has no output to retain")
+}
+
+func TestTheGameClosingMidRunKeepsTheRecording(t *testing.T) {
+	dir := t.TempDir()
+	g := newFakeGame(t, dir)
+	c := startWithGame(t, dir, g)
+	g.running.Store(true)
+	g.write(lobby, loading, playing, "Seed : 7")
+	eventually(t, "the recording starts", func() bool { return c.Status().FSM.State == "RECORDING" })
+	g.running.Store(false)
+	eventually(t, "the recording ends", func() bool { return c.Status().FSM.State == "IDLE" })
+	if rows, err := c.db.FindAllMatches(background); err != nil || len(rows) != 1 || *rows[0].RunID != 7 {
+		t.Fatalf("rows = %+v, err = %v", rows, err)
 	}
 }
 
@@ -180,13 +241,13 @@ func TestStartMakesTheVideoFolderOBSWillWriteInto(t *testing.T) {
 
 func TestAJournalLeftByACrashIsSettledBeforeStartReturns(t *testing.T) {
 	dir := t.TempDir()
-	db, err := store.OpenMigrated(background, filepath.Join(dir, "data", "dota-recorder.sqlite"), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	db, err := store.OpenMigrated(background, filepath.Join(dir, "data", "ravenswatch-recorder.sqlite"), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	matchID := int64(1234)
 	if err := db.OpenSession(background, store.Session{
-		SessionID: "left-behind", SurrogateID: "s", State: "recording", DotaMatchID: &matchID, Hero: "axe",
+		SessionID: "left-behind", SurrogateID: "s", State: "recording", RunID: &matchID,
 		RecordConfirmedWallMs: 1_000, RecordStartedWallMs: 1_000, OpenedAt: 1_000, UpdatedAt: 61_000,
 	}); err != nil {
 		t.Fatal(err)
@@ -214,10 +275,9 @@ func TestShutdownIsPromptWithNothingRecording(t *testing.T) {
 	dir := t.TempDir()
 	c, err := Start(Options{
 		DataDir:         filepath.Join(dir, "data"),
-		DatabasePath:    filepath.Join(dir, "data", "dota-recorder.sqlite"),
+		DatabasePath:    filepath.Join(dir, "data", "ravenswatch-recorder.sqlite"),
 		DefaultVideoDir: filepath.Join(dir, "video"),
 		DryRun:          true,
-		OpenDotaURL:     noOpenDota,
 		BridgeToken:     testBridgeToken,
 		Version:         "1.2.3",
 		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -238,10 +298,9 @@ func TestStartRefusesToRunWithoutABridgeToken(t *testing.T) {
 	dir := t.TempDir()
 	c, err := Start(Options{
 		DataDir:         filepath.Join(dir, "data"),
-		DatabasePath:    filepath.Join(dir, "data", "dota-recorder.sqlite"),
+		DatabasePath:    filepath.Join(dir, "data", "ravenswatch-recorder.sqlite"),
 		DefaultVideoDir: filepath.Join(dir, "video"),
 		DryRun:          true,
-		OpenDotaURL:     noOpenDota,
 		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err == nil {
@@ -249,7 +308,7 @@ func TestStartRefusesToRunWithoutABridgeToken(t *testing.T) {
 		t.Fatal("Start with no bridge token succeeded; the window's API must not run open")
 	}
 	// The database has to be closed again, or the temp folder can't be removed.
-	if err := os.Remove(filepath.Join(dir, "data", "dota-recorder.sqlite")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "data", "ravenswatch-recorder.sqlite")); err != nil {
 		t.Fatalf("the database was left open: %v", err)
 	}
 }
@@ -269,45 +328,6 @@ func bridgeGet[T any](t *testing.T, c *Core, path string) T {
 		t.Fatalf("GET %s: %v (%s)", path, err, recorder.Body.String())
 	}
 	return body
-}
-
-func TestTheWindowSeesTheMatchTheRecorderWrote(t *testing.T) {
-	c := startDryRun(t, t.TempDir())
-	match := newReplay(t, c)
-
-	if got := bridgeGet[bridge.StatusSnapshot](t, c, "/status"); got.GSI.Connected || got.FSM.State != "IDLE" {
-		t.Fatalf("status before any frame = %+v", got)
-	}
-
-	match.post(frameOptions{gameState: "HERO_SELECTION", clock: -75})
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", clock: 30})
-
-	during := bridgeGet[bridge.StatusSnapshot](t, c, "/status")
-	if !during.GSI.Connected || during.FSM.State != "RECORDING" {
-		t.Fatalf("status mid-match = %+v", during)
-	}
-	if direct := c.Status(); direct.FSM != during.FSM || direct.GSI.Connected != during.GSI.Connected {
-		t.Fatalf("the route and Status disagree: %+v and %+v", during, direct)
-	}
-
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", kills: 1, clock: 120})
-	match.post(frameOptions{gameState: "POST_GAME", kills: 1, clock: 420})
-
-	type row struct {
-		ID   int64  `json:"id"`
-		Hero string `json:"hero"`
-	}
-	matches := bridgeGet[[]row](t, c, "/matches")
-	if len(matches) != 1 || matches[0].Hero != "npc_dota_hero_drow_ranger" {
-		t.Fatalf("matches = %+v", matches)
-	}
-	markers := bridgeGet[[]map[string]any](t, c, "/matches/"+strconv.FormatInt(matches[0].ID, 10)+"/markers")
-	if len(markers) != 1 {
-		t.Fatalf("markers = %v", markers)
-	}
-	if got := bridgeGet[bridge.StatusSnapshot](t, c, "/status"); got.FSM.State != "IDLE" {
-		t.Fatalf("status after the match = %+v", got)
-	}
 }
 
 func dialBridge(t *testing.T, c *Core) *websocket.Conn {
@@ -343,32 +363,23 @@ func readFrame(t *testing.T, conn *websocket.Conn) (string, map[string]any, erro
 	return frame.Type, frame.Payload, nil
 }
 
-// The library has no poll: without this frame a window left open would not show the match it just
-// watched being recorded.
-func TestAFinishedMatchIsAnnouncedToAnOpenWindow(t *testing.T) {
+// A dry run has no video to cut, so the refusal is the proof: it comes from the clip service, with
+// its reason, rather than from a route with nothing behind it.
+func TestTheWindowsClipRequestReachesTheClipService(t *testing.T) {
 	c := startDryRun(t, t.TempDir())
-	conn := dialBridge(t, c)
-	if kind, _, err := readFrame(t, conn); err != nil || kind != "status" {
-		t.Fatalf("first frame = %q, err = %v", kind, err)
+	id, err := c.db.InsertMatch(background, store.NewMatch{CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
 	}
-	match := newReplay(t, c)
 
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", clock: 30})
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", kills: 1, clock: 120})
-	match.post(frameOptions{gameState: "POST_GAME", kills: 1, clock: 420})
+	request := httptest.NewRequest(http.MethodPost, "/matches/"+strconv.FormatInt(id, 10)+"/clips",
+		strings.NewReader(`{"startOffsetS": 5, "endOffsetS": 15}`))
+	request.Header.Set(bridge.TokenHeader, testBridgeToken)
+	recorder := httptest.NewRecorder()
+	c.BridgeHandler().ServeHTTP(recorder, request)
 
-	for {
-		kind, payload, err := readFrame(t, conn)
-		if err != nil {
-			t.Fatalf("no match.recorded frame arrived: %v", err)
-		}
-		if kind != "match.recorded" {
-			continue
-		}
-		if payload["hero"] != "npc_dota_hero_drow_ranger" || payload["markerCount"] != float64(1) || payload["id"] == nil {
-			t.Fatalf("payload = %v", payload)
-		}
-		return
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "no recorded video") {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }
 
@@ -376,10 +387,9 @@ func TestShutdownDisconnectsAnOpenWindow(t *testing.T) {
 	dir := t.TempDir()
 	c, err := Start(Options{
 		DataDir:         filepath.Join(dir, "data"),
-		DatabasePath:    filepath.Join(dir, "data", "dota-recorder.sqlite"),
+		DatabasePath:    filepath.Join(dir, "data", "ravenswatch-recorder.sqlite"),
 		DefaultVideoDir: filepath.Join(dir, "video"),
 		DryRun:          true,
-		OpenDotaURL:     noOpenDota,
 		BridgeToken:     testBridgeToken,
 		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -395,55 +405,6 @@ func TestShutdownDisconnectsAnOpenWindow(t *testing.T) {
 
 	if _, _, err := readFrame(t, conn); err == nil {
 		t.Fatal("the window's socket was still open after Shutdown")
-	}
-}
-
-// A dry run has no video to cut, so the refusal is the proof: it comes from the clip service, with
-// its reason, rather than from a route with nothing behind it.
-func TestTheWindowsClipRequestReachesTheClipService(t *testing.T) {
-	c := startDryRun(t, t.TempDir())
-	match := newReplay(t, c)
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", clock: 30})
-	match.post(frameOptions{gameState: "POST_GAME", clock: 420})
-	matches, err := c.db.FindAllMatches(background)
-	if err != nil || len(matches) != 1 {
-		t.Fatalf("matches = %d, err = %v", len(matches), err)
-	}
-
-	request := httptest.NewRequest(http.MethodPost, "/matches/"+strconv.FormatInt(matches[0].ID, 10)+"/clips",
-		strings.NewReader(`{"startOffsetS": 5, "endOffsetS": 15}`))
-	request.Header.Set(bridge.TokenHeader, testBridgeToken)
-	recorder := httptest.NewRecorder()
-	c.BridgeHandler().ServeHTTP(recorder, request)
-
-	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "no recorded video") {
-		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
-}
-
-// 0.1.x left a new match waiting up to a minute for the enricher's next poll.
-func TestAFinishedMatchIsLookedUpWithoutWaitingForThePoll(t *testing.T) {
-	openDota := newOpenDotaStub(t)
-	c := startDryRunAgainst(t, t.TempDir(), openDota.server.URL)
-	match := newReplay(t, c)
-
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", clock: 30})
-	match.post(frameOptions{gameState: "POST_GAME", clock: 420})
-
-	deadline := time.Now().Add(5 * time.Second)
-	for openDota.lookups.Load() == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the match was never looked up")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if _, asked := openDota.paths.Load("/api/matches/7891234567"); !asked {
-		t.Fatal("the lookup was not for the match that was just recorded")
-	}
-	// OpenDota doesn't have it yet, so the row waits its turn rather than failing.
-	matches, err := c.db.FindAllMatches(background)
-	if err != nil || len(matches) != 1 || matches[0].EnrichmentState != "pending" {
-		t.Fatalf("matches = %+v, err = %v", matches, err)
 	}
 }
 
@@ -483,36 +444,5 @@ func TestADryRunAnswersTheSettingsPagesWithNothingFromOBS(t *testing.T) {
 	}
 	if inputs := bridgeGet[[]any](t, c, "/audio/inputs?kind=input"); len(inputs) != 0 {
 		t.Fatalf("inputs = %v, want none", inputs)
-	}
-}
-
-// The cfg the window offers has to carry the token the receiver will check, or a hand-installed cfg
-// would have every frame dropped.
-func TestTheManualGSICfgCarriesTheTokenTheReceiverChecks(t *testing.T) {
-	c := startDryRun(t, t.TempDir())
-
-	request := httptest.NewRequest(http.MethodPost, "/setup/gsi/install-manual", nil)
-	request.Header.Set(bridge.TokenHeader, testBridgeToken)
-	recorder := httptest.NewRecorder()
-	c.BridgeHandler().ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s)", recorder.Code, recorder.Body.String())
-	}
-	var manual struct {
-		CfgBody   string  `json:"cfgBody"`
-		TargetDir *string `json:"targetDir"`
-	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &manual); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(manual.CfgBody, "http://127.0.0.1:3223/gsi") || manual.TargetDir != nil {
-		t.Fatalf("cfg = %s, target = %v", manual.CfgBody, manual.TargetDir)
-	}
-
-	// Preparing the cfg saved its token, so a frame without it no longer drives the recorder.
-	match := newReplay(t, c)
-	match.post(frameOptions{gameState: "GAME_IN_PROGRESS", clock: 30})
-	if got := c.Status().FSM.State; got != "IDLE" {
-		t.Fatalf("state = %s: a frame without the installed token started a recording", got)
 	}
 }

@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/raorbit/dota-recorder-go/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
 )
 
 const (

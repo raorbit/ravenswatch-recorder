@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 func (b *syncBuffer) text() string {
@@ -126,7 +126,7 @@ func TestAnOrphanWrittenSinceTheFloorIsAdopted(t *testing.T) {
 	f.newRecovery().Run(ctx)
 
 	for _, adopted := range []string{atFloor, archived} {
-		if row := f.rowFor(adopted); row == nil || row.EnrichmentState != "gsi_only" {
+		if row := f.rowFor(adopted); row == nil || row.EnrichmentState != "adopted" {
 			t.Errorf("%s: row = %+v, want it adopted", adopted, row)
 		}
 	}
@@ -164,7 +164,7 @@ func TestAVideoFolderChosenAgainAdoptsNothingItGainedMeanwhile(t *testing.T) {
 	videos := f.chooseVideoDir("Videos")
 	first := time.Now().Add(-time.Hour).UnixMilli()
 	f.newRecoveryAt(func() int64 { return first }).Run(ctx)
-	f.chooseVideoDir("Dota2RecGo")
+	f.chooseVideoDir("RavenswatchRecGo")
 	f.newRecoveryAt(func() int64 { return first + 60_000 }).Run(ctx) // a boot that records elsewhere
 	if floor, ok := f.storedFloor(videos); ok {
 		t.Fatalf("Videos kept its floor %d after it stopped being the recording folder", floor)
@@ -224,7 +224,7 @@ func TestAnUnpluggedArchiveKeepsItsFloor(t *testing.T) {
 
 	f.newRecovery().Run(ctx)
 
-	if row := f.rowFor(leftover); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(leftover); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("row = %+v, want the leftover adopted", row)
 	}
 }
@@ -500,7 +500,7 @@ func TestANewVideoFolderLinksItsPathlessJournalsFileFromBeforeItsFloor(t *testin
 	f.newRecovery().Run(ctx)
 
 	rows := f.matches()
-	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].DotaMatchID == nil || *rows[0].DotaMatchID != 1234 {
+	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].RunID == nil || *rows[0].RunID != 1234 {
 		t.Fatalf("rows = %+v, want the journal's row linked to its file", rows)
 	}
 	wantUntouched(t, older, personal, archived)
@@ -592,7 +592,7 @@ func TestAPathlessRecordingWaitsForABootThatCanReadItsFolder(t *testing.T) {
 	if sessions := f.unfinished(); len(sessions) != 0 {
 		t.Fatalf("sessions = %+v", sessions)
 	}
-	if row := f.rowFor(crashed); row == nil || row.DotaMatchID == nil || *row.DotaMatchID != 1234 {
+	if row := f.rowFor(crashed); row == nil || row.RunID == nil || *row.RunID != 1234 {
 		t.Fatalf("row = %+v, want the journal's row linked to its file", row)
 	}
 	if rows := f.matches(); len(rows) != 2 {
@@ -632,7 +632,7 @@ func TestAWaitingRecordingsFileIsNotImportedAsARowOfItsOwn(t *testing.T) {
 	f.newRecovery().Run(ctx)
 
 	rows := f.matches()
-	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].DotaMatchID == nil || *rows[0].DotaMatchID != 1234 {
+	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].RunID == nil || *rows[0].RunID != 1234 {
 		t.Fatalf("rows = %+v, want the journal's row linked to its file", rows)
 	}
 }
@@ -673,7 +673,7 @@ func TestACrashedRecordingWhoseRecoveryFailsIsLinkedOnTheNextBoot(t *testing.T) 
 	f.newRecovery().Run(ctx)
 
 	rows := f.matches()
-	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].DotaMatchID == nil || *rows[0].DotaMatchID != 1234 {
+	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].RunID == nil || *rows[0].RunID != 1234 {
 		t.Fatalf("rows = %+v, want the journal's row linked to its file", rows)
 	}
 	if sessions := f.unfinished(); len(sessions) != 0 {
@@ -698,7 +698,7 @@ func TestABootThatCannotSaveItsFloorsStillLinksItsCrashedRecording(t *testing.T)
 	f.newRecovery().Run(ctx)
 
 	rows := f.matches()
-	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].DotaMatchID == nil || *rows[0].DotaMatchID != 1234 {
+	if len(rows) != 1 || rows[0].VideoPath != crashed || rows[0].RunID == nil || *rows[0].RunID != 1234 {
 		t.Fatalf("rows = %+v, want the journal's row linked to its file", rows)
 	}
 	if sessions := f.unfinished(); len(sessions) != 0 {
@@ -722,10 +722,10 @@ func TestWithNoVideoFolderSetAPathlessRecordingIsRecoveredAtOnce(t *testing.T) {
 	f.wantJournalRowWithoutVideo(1234)
 }
 
-func (f *fixture) wantJournalRowWithoutVideo(dotaMatchID int64) {
+func (f *fixture) wantJournalRowWithoutVideo(runID int64) {
 	f.t.Helper()
 	rows := f.matches()
-	if len(rows) != 1 || rows[0].DotaMatchID == nil || *rows[0].DotaMatchID != dotaMatchID || rows[0].VideoPath != "" {
+	if len(rows) != 1 || rows[0].RunID == nil || *rows[0].RunID != runID || rows[0].VideoPath != "" {
 		f.t.Fatalf("rows = %+v, want the journal's row and no video", rows)
 	}
 	if sessions := f.unfinished(); len(sessions) != 0 {

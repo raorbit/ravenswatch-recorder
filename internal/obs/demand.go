@@ -6,21 +6,18 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
 )
 
 const (
-	// GameExe is the game's executable, whose presence keeps OBS up.
-	GameExe = "dota2.exe"
-
 	// demandLease is how long one Touch keeps OBS wanted. The preview re-touches every second or so.
 	demandLease = 30 * time.Second
 
-	// gsiRecentMS counts an authorized frame this recent as Dota being up.
-	gsiRecentMS = 30_000
+	// gameRecentMS counts the game as up for this long after it was last seen.
+	gameRecentMS = 30_000
 
 	// processScanCache spaces out the scans of the process table.
 	processScanCache = 2 * time.Second
@@ -34,10 +31,10 @@ type fsmView interface {
 }
 
 // Demand decides whether the managed OBS needs to be running. Even idle OBS renders its scene and
-// holds its captures open, so it only runs while something needs it: Dota is running or just sent a
-// frame, a match is arming or recording, or something outside a match asked for it recently.
+// holds its captures open, so it only runs while something needs it: the game is running or was a
+// moment ago, a run is arming or recording, or something outside a match asked for it recently.
 type Demand struct {
-	heartbeat *gsi.Heartbeat
+	heartbeat *game.Heartbeat
 	health    *Health
 	machine   fsmView
 	running   func() bool
@@ -54,9 +51,9 @@ type Demand struct {
 }
 
 // NewDemand returns a Demand that scans the real process table.
-func NewDemand(heartbeat *gsi.Heartbeat, health *Health, machine fsmView, clk clock.Source, logger *slog.Logger) *Demand {
+func NewDemand(heartbeat *game.Heartbeat, health *Health, machine fsmView, clk clock.Source, logger *slog.Logger) *Demand {
 	return newDemand(heartbeat, health, machine, func() bool {
-		running, err := procs.IsExecutableRunning(GameExe)
+		running, err := procs.IsExecutableRunning(game.Exe)
 		if err != nil {
 			logger.Debug("obs: could not scan for the game process", "err", err)
 		}
@@ -64,7 +61,7 @@ func NewDemand(heartbeat *gsi.Heartbeat, health *Health, machine fsmView, clk cl
 	}, clk, logger)
 }
 
-func newDemand(heartbeat *gsi.Heartbeat, health *Health, machine fsmView, running func() bool, clk clock.Source, logger *slog.Logger) *Demand {
+func newDemand(heartbeat *game.Heartbeat, health *Health, machine fsmView, running func() bool, clk clock.Source, logger *slog.Logger) *Demand {
 	return &Demand{heartbeat: heartbeat, health: health, machine: machine, running: running, clock: clk, log: logger}
 }
 
@@ -82,7 +79,7 @@ func (d *Demand) IsWanted() bool {
 	if d.leased.Load() && d.clock.Nanos()-d.leaseUntil.Load() < 0 {
 		return true
 	}
-	if d.heartbeat.LastAuthorizedFrameAgoMillis() < gsiRecentMS {
+	if d.heartbeat.LastFrameAgoMillis() < gameRecentMS {
 		return true
 	}
 	return d.isGameRunning()

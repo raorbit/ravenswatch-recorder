@@ -7,10 +7,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/appinfo"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/shell"
-	"github.com/raorbit/dota-recorder-go/internal/update"
+	"github.com/raorbit/ravenswatch-recorder/internal/appinfo"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/shell"
+	"github.com/raorbit/ravenswatch-recorder/internal/update"
 )
 
 // startUpdater builds the self-updater, hands it to the shell and starts its loop. A development
@@ -20,16 +20,16 @@ import (
 // updates.
 func startUpdater(ctx context.Context, logger *slog.Logger, app *shell.Shell, prefs *update.Prefs, dataDir string, status func() (shell.StatusReading, bool)) {
 	if app.DryRun() {
-		logger.Info("dotarec: a dry run, so it won't update itself")
+		logger.Info("ravenrec: a dry run, so it won't update itself")
 		return
 	}
 	if !appinfo.IsInstalledBuild() {
-		logger.Info("dotarec: a development build, so it won't update itself", "version", appinfo.Version)
+		logger.Info("ravenrec: a development build, so it won't update itself", "version", appinfo.Version)
 		return
 	}
 	downloads, err := appinfo.UpdatesDir()
 	if err != nil {
-		logger.Warn("dotarec: no folder for updates, so it won't update itself", "err", err)
+		logger.Warn("ravenrec: no folder for updates, so it won't update itself", "err", err)
 		return
 	}
 	updater, err := update.NewController(update.Options{
@@ -46,7 +46,7 @@ func startUpdater(ctx context.Context, logger *slog.Logger, app *shell.Shell, pr
 		Logger:         logger,
 	})
 	if err != nil {
-		logger.Warn("dotarec: could not set up the updater, so it won't update itself", "err", err)
+		logger.Warn("ravenrec: could not set up the updater, so it won't update itself", "err", err)
 		return
 	}
 	app.SetUpdater(updater)
@@ -75,8 +75,7 @@ const (
 //
 // The updater runs only in an app that has started. A release that can't start on some machine, or
 // that crashes there before its first check two minutes in, could otherwise never be put right by a
-// later one, and after the hand-over from 0.1.x no older app is left to do it. So before such a start
-// gives up, and before one that follows a crash goes on, it asks once.
+// later one. So before such a start gives up, and before one that follows a crash goes on, it asks once.
 //
 // A dry run and a development build have no updater and get no rescue. The user's choice not to
 // update by itself holds here too: the version is offered in the failure message instead.
@@ -134,7 +133,7 @@ func rescue(ctx context.Context, opts update.Options, poll time.Duration) (insta
 	opts.IdleForInstall = func(context.Context) bool { return true }
 	updater, err := update.NewController(opts)
 	if err != nil {
-		logger.Warn("dotarec: could not look for a newer version", "err", err)
+		logger.Warn("ravenrec: could not look for a newer version", "err", err)
 		return false, ""
 	}
 	running, stop := context.WithCancel(ctx)
@@ -162,7 +161,7 @@ func rescue(ctx context.Context, opts update.Options, poll time.Duration) (insta
 	for waiting() {
 		select {
 		case <-ctx.Done():
-			logger.Warn("dotarec: gave up waiting for the newer version to download", "version", state.Version)
+			logger.Warn("ravenrec: gave up waiting for the newer version to download", "version", state.Version)
 			return false, state.Version
 		case <-time.After(poll):
 		}
@@ -172,14 +171,14 @@ func rescue(ctx context.Context, opts update.Options, poll time.Duration) (insta
 	case update.StatusDownloaded:
 		updater.InstallNow()
 		if started {
-			logger.Info("dotarec: installing a newer version in place of this one", "version", state.Version)
+			logger.Info("ravenrec: installing a newer version in place of this one", "version", state.Version)
 			return true, state.Version
 		}
 		return false, state.Version
 	case update.StatusAvailable:
 		return false, state.Version
 	case update.StatusError:
-		logger.Warn("dotarec: looking for a newer version failed", "err", state.Error)
+		logger.Warn("ravenrec: looking for a newer version failed", "err", state.Error)
 	}
 	return false, ""
 }

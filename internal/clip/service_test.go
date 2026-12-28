@@ -426,18 +426,3 @@ func TestAFailedStatusWriteDoesNotEscapeGeneration(t *testing.T) {
 		t.Fatal("clip.ready published although the failed write didn't land")
 	}
 }
-
-func TestAnAutoClipCarriesItsTriggerAndNoLabel(t *testing.T) {
-	f := newFixture(t)
-	parent := f.seedMatchWithVideo(intPtr(1800))
-
-	clipID, err := f.svc.CreateAuto(background, parent, -5, 20, "rampage")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	row := f.clip(clipID)
-	if row.Kind != "auto" || row.TriggerReason != "rampage" || row.Label != "" || row.StartOffsetS != 0 || row.EndOffsetS != 20 {
-		t.Fatalf("row = %+v", row)
-	}
-}

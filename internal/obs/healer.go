@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
 )
 
 const (

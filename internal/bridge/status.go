@@ -4,13 +4,13 @@ import (
 	"math"
 	"net/http"
 
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
 )
 
 // StatusSnapshot is the live state of the recorder, as GET /status returns it and every status frame
 // carries it. It mirrors StatusSnapshot in frontend/src/api/client.ts.
 type StatusSnapshot struct {
-	GSI     GSIStatus     `json:"gsi"`
+	Game    GameStatus    `json:"game"`
 	OBS     OBSStatus     `json:"obs"`
 	FSM     FSMStatus     `json:"fsm"`
 	Storage StorageStatus `json:"storage"`
@@ -19,8 +19,8 @@ type StatusSnapshot struct {
 	Deletes PendingDeletes `json:"deletes"`
 }
 
-// GSIStatus is the feed's liveness. LastFrameAgoMs is null until the first frame.
-type GSIStatus struct {
+// GameStatus says whether the game is running and followed. LastFrameAgoMs is null until it first is.
+type GameStatus struct {
 	Connected      bool   `json:"connected"`
 	LastFrameAgoMs *int64 `json:"lastFrameAgoMs"`
 }
@@ -58,8 +58,8 @@ type LowDisk struct {
 	ObservedAtMs   int64  `json:"observedAtMs"`
 }
 
-// GSIHealth is the part of the heartbeat the snapshot reads.
-type GSIHealth interface {
+// GameHealth is the part of the heartbeat the snapshot reads.
+type GameHealth interface {
 	IsAlive() bool
 	LastFrameAgoMillis() int64
 }
@@ -81,7 +81,7 @@ type StateReader interface {
 // card: GET /status, the frame a new connection receives and every broadcast all go through Snapshot,
 // so the views can't disagree.
 type StatusSources struct {
-	Heartbeat GSIHealth
+	Heartbeat GameHealth
 	Health    OBSHealth
 	Machine   StateReader
 	// Wanted reports whether OBS should be running.
@@ -107,7 +107,7 @@ func (s StatusSources) Snapshot() StatusSnapshot {
 		deletes = s.Deletes()
 	}
 	return StatusSnapshot{
-		GSI: GSIStatus{Connected: s.Heartbeat.IsAlive(), LastFrameAgoMs: lastFrameAgo},
+		Game: GameStatus{Connected: s.Heartbeat.IsAlive(), LastFrameAgoMs: lastFrameAgo},
 		OBS: OBSStatus{
 			Connected:    s.Health.IsConnected(),
 			SceneActive:  s.Health.IsSceneActive(),
@@ -134,7 +134,7 @@ func (s *Server) getStatus(w http.ResponseWriter, _ *http.Request) error {
 // Recorder is the part of the state machine the manual stop drives.
 type Recorder interface {
 	StateReader
-	ForceFinalize()
+	StopByUser()
 	StopOrphanedRecording() bool
 	// AutoEncoderFallbackFrom names the hardware encoder Auto swapped for x264 in this process, blank
 	// for none, and DropAutoEncoderFallback undoes that swap: the settings page shows the one and an
@@ -143,15 +143,14 @@ type Recorder interface {
 	DropAutoEncoderFallback()
 }
 
-// stopRecording is the user's way out of a match that never sends POST_GAME: a bot game or custom
-// lobby keeps posting menu frames, so the silence watchdog never trips. It also stops an output the
+// stopRecording ends the recording; the rest of the run isn't recorded. It also stops an output the
 // machine has lost track of, whose status card still says Recording and whose button has to work.
 func (s *Server) stopRecording(w http.ResponseWriter, _ *http.Request) error {
 	wasRecording := s.recorder.State() == fsm.StateRecording
 	if wasRecording {
 		s.log.Info("bridge: manual stop requested, finalizing the recording")
 	}
-	s.recorder.ForceFinalize()
+	s.recorder.StopByUser()
 	stoppedOrphan := s.recorder.StopOrphanedRecording()
 	// Without this the card keeps saying Recording until the next five-second tick.
 	s.hub.PublishStatus()

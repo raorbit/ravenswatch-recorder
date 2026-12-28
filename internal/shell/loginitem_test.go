@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/appinfo"
-	"github.com/raorbit/dota-recorder-go/internal/update"
+	"github.com/raorbit/ravenswatch-recorder/internal/appinfo"
+	"github.com/raorbit/ravenswatch-recorder/internal/update"
 )
 
 // fakeRunKey stands in for the registry. No test touches the real Run key.
@@ -66,11 +66,11 @@ var (
 func TestTheLoginItemStartsTheAppHiddenFromAQuotedPath(t *testing.T) {
 	key := &fakeRunKey{}
 
-	if err := applyLoginItem(key, "Recorder", normalShell.loginCommand(`C:\Program Files\Dota 2 Recorder\dotarec.exe`), true); err != nil {
+	if err := applyLoginItem(key, "Recorder", normalShell.loginCommand(`C:\Program Files\Ravenswatch Recorder\ravenrec.exe`), true); err != nil {
 		t.Fatal(err)
 	}
 
-	want := `"C:\Program Files\Dota 2 Recorder\dotarec.exe" --hidden`
+	want := `"C:\Program Files\Ravenswatch Recorder\ravenrec.exe" --hidden`
 	if got := key.values["Recorder"]; got != want {
 		t.Fatalf("command = %q, want %q", got, want)
 	}
@@ -78,13 +78,13 @@ func TestTheLoginItemStartsTheAppHiddenFromAQuotedPath(t *testing.T) {
 
 // Running it again on every launch is what repoints an entry left by an older install path.
 func TestEnablingAgainReplacesAStaleEntry(t *testing.T) {
-	key := &fakeRunKey{values: map[string]string{"Recorder": `"D:\old\dotarec.exe" --hidden`}}
+	key := &fakeRunKey{values: map[string]string{"Recorder": `"D:\old\ravenrec.exe" --hidden`}}
 
-	if err := applyLoginItem(key, "Recorder", normalShell.loginCommand(`C:\new\dotarec.exe`), true); err != nil {
+	if err := applyLoginItem(key, "Recorder", normalShell.loginCommand(`C:\new\ravenrec.exe`), true); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := key.values["Recorder"]; !strings.Contains(got, `C:\new\dotarec.exe`) {
+	if got := key.values["Recorder"]; !strings.Contains(got, `C:\new\ravenrec.exe`) {
 		t.Fatalf("command = %q", got)
 	}
 }
@@ -92,7 +92,7 @@ func TestEnablingAgainReplacesAStaleEntry(t *testing.T) {
 // The entry is rewritten at every launch, so it starts the app in the mode it last ran in: a dry run
 // must not come back at the next sign-in as a run that records.
 func TestADryRunSignsInAsADryRunAndANormalRunPutsItBack(t *testing.T) {
-	const exe = `C:\Users\someone\AppData\Local\Programs\Dota 2 Recorder\dotarec.exe`
+	const exe = `C:\Users\someone\AppData\Local\Programs\Ravenswatch Recorder\ravenrec.exe`
 	key := &fakeRunKey{}
 
 	if err := applyLoginItem(key, "Recorder", dryRunShell.loginCommand(exe), true); err != nil {
@@ -113,7 +113,7 @@ func TestADryRunSignsInAsADryRunAndANormalRunPutsItBack(t *testing.T) {
 func TestDisablingRemovesOnlyTheAppsOwnEntry(t *testing.T) {
 	key := &fakeRunKey{values: map[string]string{"Recorder": "x", "Something else": "y"}}
 
-	if err := applyLoginItem(key, "Recorder", normalShell.loginCommand(`C:\app\dotarec.exe`), false); err != nil {
+	if err := applyLoginItem(key, "Recorder", normalShell.loginCommand(`C:\app\ravenrec.exe`), false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,7 +128,7 @@ func TestDisablingRemovesOnlyTheAppsOwnEntry(t *testing.T) {
 func TestARegistryFailureIsReported(t *testing.T) {
 	denied := errors.New("access is denied")
 
-	command := normalShell.loginCommand(`C:\app\dotarec.exe`)
+	command := normalShell.loginCommand(`C:\app\ravenrec.exe`)
 	if err := applyLoginItem(&fakeRunKey{setErr: denied}, "Recorder", command, true); !errors.Is(err, denied) {
 		t.Fatalf("enable: err = %v", err)
 	}
@@ -141,7 +141,7 @@ func TestARegistryFailureIsReported(t *testing.T) {
 // asked for.
 func TestASwitchReportsWhatTheRunKeyHolds(t *testing.T) {
 	denied := errors.New("access is denied")
-	command := normalShell.loginCommand(`C:\app\dotarec.exe`)
+	command := normalShell.loginCommand(`C:\app\ravenrec.exe`)
 	cases := []struct {
 		name    string
 		key     *fakeRunKey
@@ -168,7 +168,7 @@ func TestARefusedChangeLeavesThePreferenceAsTheRunKeyHasIt(t *testing.T) {
 	prefs := update.NewPrefs(t.TempDir())
 	s := &Shell{prefs: prefs, log: slog.New(slog.DiscardHandler)}
 
-	if s.switchLaunchAtLogin(&fakeRunKey{setErr: errors.New("access is denied")}, `C:\app\dotarec.exe`, true) {
+	if s.switchLaunchAtLogin(&fakeRunKey{setErr: errors.New("access is denied")}, `C:\app\ravenrec.exe`, true) {
 		t.Fatal("the toggle says On with nothing in the Run key")
 	}
 	if prefs.LaunchAtLogin() {
@@ -176,7 +176,7 @@ func TestARefusedChangeLeavesThePreferenceAsTheRunKeyHasIt(t *testing.T) {
 	}
 
 	key := &fakeRunKey{}
-	if !s.switchLaunchAtLogin(key, `C:\app\dotarec.exe`, true) || !prefs.LaunchAtLogin() || key.values[appinfo.ProductName] == "" {
+	if !s.switchLaunchAtLogin(key, `C:\app\ravenrec.exe`, true) || !prefs.LaunchAtLogin() || key.values[appinfo.ProductName] == "" {
 		t.Fatalf("a change the key took isn't reported or stored: values %v", key.values)
 	}
 }
@@ -186,7 +186,7 @@ func TestARefusedChangeLeavesThePreferenceAsTheRunKeyHasIt(t *testing.T) {
 // so the app's toggle clears that switch. The launch that puts the entry right every time must not:
 // it would undo, at every start, what the user set in Task Manager.
 func TestTurningSignInOnInTheAppSwitchesItOnInTaskManagerToo(t *testing.T) {
-	command := normalShell.loginCommand(`C:\app\dotarec.exe`)
+	command := normalShell.loginCommand(`C:\app\ravenrec.exe`)
 
 	asked := &fakeRunKey{}
 	if on, err := switchLoginItem(asked, "Recorder", command, true); !on || err != nil {
@@ -225,7 +225,7 @@ func TestTurningSignInOnInTheAppSwitchesItOnInTaskManagerToo(t *testing.T) {
 func TestASwitchThatCannotBeClearedIsReportedWithTheEntryInPlace(t *testing.T) {
 	key := &fakeRunKey{switchOnErr: errors.New("access is denied")}
 
-	on, err := switchLoginItem(key, "Recorder", normalShell.loginCommand(`C:\app\dotarec.exe`), true)
+	on, err := switchLoginItem(key, "Recorder", normalShell.loginCommand(`C:\app\ravenrec.exe`), true)
 
 	if !on || err == nil || key.values["Recorder"] == "" {
 		t.Errorf("got %v, err %v, entry %q; want On, an error and the entry written", on, err, key.values["Recorder"])

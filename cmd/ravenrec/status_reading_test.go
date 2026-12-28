@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/bridge"
+	"github.com/raorbit/ravenswatch-recorder/internal/bridge"
 )
 
 // The unattended install holds off while the core still has a delete to do, and this count is what it

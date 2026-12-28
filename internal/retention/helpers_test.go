@@ -13,9 +13,9 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const gib = int64(1024 * 1024 * 1024)

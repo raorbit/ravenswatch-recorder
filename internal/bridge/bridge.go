@@ -22,13 +22,13 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/raorbit/dota-recorder-go/internal/obs"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/obs"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // TokenHeader carries the token on REST calls.
-const TokenHeader = "X-Dotarec-Token"
+const TokenHeader = "X-Ravenrec-Token"
 
 // tokenParam carries the token where a header can't be set: the WebSocket handshake and <video> or
 // <img> sources.
@@ -78,11 +78,8 @@ type Options struct {
 	// app passes the one its status lists and its quit drains.
 	Deletes  *DeleteQueue
 	Recorder Recorder
-	// Clips cuts clips, and Enricher retries a match's OpenDota lookup.
 	Clips    ClipCutter
-	Enricher Requeuer
-	// Setup installs the GSI cfg into Dota.
-	Setup GSISetup
+	Game     Game
 	// OBS is nil in a dry run.
 	OBS OBS
 }
@@ -101,8 +98,7 @@ type Server struct {
 	deletes     *DeleteQueue
 	recorder    Recorder
 	clips       ClipCutter
-	enricher    Requeuer
-	setup       GSISetup
+	game        Game
 	obs         OBS
 }
 
@@ -134,10 +130,8 @@ func New(opts Options) (*Server, error) {
 		return nil, errors.New("bridge: a recorder is required")
 	case opts.Clips == nil:
 		return nil, errors.New("bridge: a clip cutter is required")
-	case opts.Enricher == nil:
-		return nil, errors.New("bridge: an enricher is required")
-	case opts.Setup == nil:
-		return nil, errors.New("bridge: the GSI setup is required")
+	case opts.Game == nil:
+		return nil, errors.New("bridge: the game is required")
 	}
 	deletes := opts.Deletes
 	if deletes == nil {
@@ -160,19 +154,17 @@ func New(opts Options) (*Server, error) {
 		deletes:     deletes,
 		recorder:    opts.Recorder,
 		clips:       opts.Clips,
-		enricher:    opts.Enricher,
-		setup:       opts.Setup,
+		game:        opts.Game,
 		obs:         opts.OBS,
 	}
 	s.route("GET /health", s.handleHealth)
 	s.registerMatchRoutes()
 	s.registerClipRoutes()
-	s.registerEnrichRoutes()
 	s.registerSettingsRoutes()
 	s.registerStorageRoutes()
 	s.registerStatusRoutes()
 	s.registerOBSRoutes()
-	s.registerSetupRoutes()
+	s.registerGameRoutes()
 	return s, nil
 }
 

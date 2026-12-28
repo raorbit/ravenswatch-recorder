@@ -3,8 +3,6 @@ package update
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -81,61 +79,6 @@ func (p *Prefs) SetBool(key string, value, def bool) bool {
 	all[key] = encoded
 	_ = p.write(all)
 	return boolOr(p.read()[key], def)
-}
-
-// maxLegacyPrefs is far more than a preferences file holds. Anything larger isn't one.
-const maxLegacyPrefs = 1 << 20
-
-// AdoptLegacyPrefs copies 0.1.x's app-prefs.json from legacyDir into dir when dir has none, and
-// reports whether it did. 0.1.x kept the file in Electron's own folder rather than beside
-// settings.json, where this app looks, under the same name and with the same two keys. Without the
-// copy, an install that updates into this app loses launch at sign-in without being told: the
-// installer removes 0.1.x's sign-in entry, this app's default is off, and no match is recorded after
-// the next restart until someone notices. Auto-update turned off would come back on the same way.
-//
-// It never replaces preferences dir already has, so it happens once: from then on the preferences
-// are this app's own, and what 0.1.x's folder holds no longer matters. A file there that holds no
-// preferences, empty or not a JSON object, is no such thing: a power cut right after the copy can
-// leave one, and it would otherwise stand in the copy's way for good. A legacy file that isn't there
-// is not an error. One that isn't a JSON object is left where it is: 0.1.x read such a file as its
-// defaults, and so does Prefs with no file at all.
-func AdoptLegacyPrefs(dir, legacyDir string) (bool, error) {
-	target := filepath.Join(dir, PrefsFileName)
-	switch existing, err := os.ReadFile(target); {
-	case err == nil:
-		var own map[string]json.RawMessage
-		if json.Unmarshal(existing, &own) == nil && own != nil {
-			return false, nil
-		}
-	case !errors.Is(err, os.ErrNotExist):
-		return false, fmt.Errorf("look for %s: %w", target, err)
-	}
-	source := filepath.Join(legacyDir, PrefsFileName)
-	info, err := os.Stat(source)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("look for %s: %w", source, err)
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxLegacyPrefs {
-		return false, nil
-	}
-	content, err := os.ReadFile(source)
-	if err != nil {
-		return false, fmt.Errorf("read %s: %w", source, err)
-	}
-	var keys map[string]json.RawMessage
-	if json.Unmarshal(content, &keys) != nil || keys == nil {
-		return false, nil
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return false, fmt.Errorf("create %s: %w", dir, err)
-	}
-	if err := replaceFile(target, content); err != nil {
-		return false, fmt.Errorf("copy %s: %w", source, err)
-	}
-	return true, nil
 }
 
 // replaceFile puts content at path through a temporary file, so a crash mid-write can't leave half a

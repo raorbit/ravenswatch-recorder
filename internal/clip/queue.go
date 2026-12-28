@@ -2,7 +2,6 @@ package clip
 
 import (
 	"context"
-	"math"
 	"time"
 )
 
@@ -95,38 +94,4 @@ func (s *Service) sweep(ctx context.Context) {
 			s.log.Debug("clip: queue full, left pending for the next sweep", "clip", clip.ID)
 		}
 	}
-}
-
-// AutoClipRampages queues a clip around each rampage among a finalized match's kills, if the user
-// turned that on. killOffsetsS are the match's kill markers in video seconds and durationClampS its
-// unfloored recorded length. Each span is padded by the user's padding on both sides and clamped to
-// the recording. It never fails the caller: the match is already committed, so a problem is logged.
-func (s *Service) AutoClipRampages(ctx context.Context, matchRowID int64, killOffsetsS []float64, durationClampS float64) {
-	defer func() {
-		if failure := recover(); failure != nil {
-			s.log.Warn("clip: rampage auto-clip failed", "match_row", matchRowID, "panic", failure)
-		}
-	}()
-	config := s.settings.Get()
-	if !config.AutoClipOnRampage {
-		return
-	}
-	spans := DetectRampages(killOffsetsS)
-	if len(spans) == 0 {
-		return
-	}
-	pad := float64(config.ClipPaddingSeconds)
-	for _, span := range spans {
-		start := clamp(span.FirstOffsetS-pad, 0, durationClampS)
-		end := clamp(span.LastOffsetS+pad, 0, durationClampS)
-		if _, err := s.CreateAuto(ctx, matchRowID, start, end, "rampage"); err != nil {
-			s.log.Warn("clip: rampage auto-clip failed", "match_row", matchRowID, "err", err)
-			return
-		}
-	}
-	s.log.Info("clip: auto-clipped rampages", "match_row", matchRowID, "spans", len(spans))
-}
-
-func clamp(v, lower, upper float64) float64 {
-	return math.Max(lower, math.Min(v, upper))
 }

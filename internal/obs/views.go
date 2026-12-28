@@ -24,9 +24,9 @@ type AudioInputOption struct {
 	Label string `json:"label"`
 }
 
-// ScenePreview returns a small JPEG of the Dota scene as a data URI, or blank when OBS can't give one:
+// ScenePreview returns a small JPEG of the recording scene as a data URI, or blank when OBS can't give one:
 // it's down, still starting, or refused. obs-websocket has no video stream, so the settings page polls
-// this. A black frame while Dota isn't running is still a frame, and comes back as one.
+// this. A black frame while the game isn't running is still a frame, and comes back as one.
 func (c *Controller) ScenePreview() string {
 	if !c.EnsureConnected() {
 		return ""

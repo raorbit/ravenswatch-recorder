@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/raorbit/dota-recorder-go/tools/internal/fetch"
+	"github.com/raorbit/ravenswatch-recorder/tools/internal/fetch"
 )
 
 const (

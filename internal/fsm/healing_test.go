@@ -5,17 +5,17 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
 )
 
 const healingMatch = int64(7_712_345_678)
 
-func (f *fixture) playing() gsi.Frame {
-	return frame().state(inProgress).activity("playing").matchID(healingMatch).mono(f.nanos.Load()).build()
+func (f *fixture) playing() game.Frame {
+	return frame().runID(healingMatch).mono(f.nanos.Load()).build()
 }
 
-func (f *fixture) postGame() gsi.Frame {
-	return frame().state(postGameState).matchID(healingMatch).mono(f.nanos.Load()).build()
+func (f *fixture) postGame() game.Frame {
+	return frame().state(game.StateRunOver).runID(healingMatch).mono(f.nanos.Load()).build()
 }
 
 func status(active bool, durationMs, bytes int64) *RecordOutputStatus {
@@ -166,7 +166,7 @@ func TestAnEmptyRecordingIsDiscardedAndTheRestOfTheMatchRecorded(t *testing.T) {
 	f.machine.OnFrame(f.postGame())
 
 	rows := f.matches()
-	if len(rows) != 1 || *rows[0].DotaMatchID != healingMatch {
+	if len(rows) != 1 || *rows[0].RunID != healingMatch {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
@@ -202,7 +202,7 @@ func TestAStalledRecordingKeepsWhatWasRecordedAndRecordsTheRest(t *testing.T) {
 		t.Fatalf("rows = %d, want 2", len(rows))
 	}
 	for _, row := range rows {
-		if *row.DotaMatchID != healingMatch {
+		if *row.RunID != healingMatch {
 			t.Fatalf("row = %+v, want both parts linked", row)
 		}
 	}
@@ -233,14 +233,14 @@ func TestAnOutputOBSStoppedOnItsOwnWithABrokenRendererKeepsTheFileAndRecordsTheR
 	f.machine.OnFrame(f.postGame())
 
 	rows = f.matches()
-	if len(rows) != 2 || *rows[0].DotaMatchID != healingMatch || *rows[1].DotaMatchID != healingMatch {
+	if len(rows) != 2 || *rows[0].RunID != healingMatch || *rows[1].RunID != healingMatch {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
 
 // The user stopped it in the OBS window, or the disk filled. A restart can't fix either, and
 // re-arming against them would only loop junk rows.
-func TestAnOutputStoppedWhileOBSStillRendersIsLeftForPostGame(t *testing.T) {
+func TestAnOutputStoppedWhileOBSStillRendersIsLeftForTheEndOfTheRun(t *testing.T) {
 	f := newFixture(t)
 	f.machine.OnFrame(f.playing())
 	f.advanceSeconds(300)
@@ -294,7 +294,7 @@ func TestARecordingWhoseOBSCrashedKeepsItsFileAndTheRestOfTheMatchRecords(t *tes
 	f.machine.OnFrame(f.postGame())
 
 	rows = f.matches()
-	if len(rows) != 2 || *rows[0].DotaMatchID != healingMatch || *rows[1].DotaMatchID != healingMatch {
+	if len(rows) != 2 || *rows[0].RunID != healingMatch || *rows[1].RunID != healingMatch {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
@@ -317,7 +317,7 @@ func TestAReconnectToAnOBSThatKeptRecordingDoesNotSplitTheMatch(t *testing.T) {
 
 // Once OBS has been seen writing on the new connection, a stop it makes on that connection is its own,
 // as without the blip: the user or a full disk, which a re-arm can't fix, so it waits for POST_GAME.
-func TestAStopOBSMakesOnTheConnectionAfterABlipIsLeftForPostGame(t *testing.T) {
+func TestAStopOBSMakesOnTheConnectionAfterABlipIsLeftForTheEndOfTheRun(t *testing.T) {
 	f := newFixture(t)
 	f.machine.OnFrame(f.playing())
 	f.advanceSeconds(300)

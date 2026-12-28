@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 // An install that updates into this app brings 0.1.x's settings, with the password and port 0.1.x gave
@@ -18,7 +18,7 @@ func TestAnAdoptedInstallsOBSIsConfiguredWithTheCredentialsItsSettingsCarry(t *t
 	f := newConfigFixture(t)
 	if err := f.settings.Update(func(s *settings.Settings) {
 		s.OBSPassword = "password-from-0.1.x"
-		s.OBSPort = 4466
+		s.OBSPort = 4486
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +39,10 @@ func TestAnAdoptedInstallsOBSIsConfiguredWithTheCredentialsItsSettingsCarry(t *t
 		t.Fatal(err)
 	}
 	if cfg["server_enabled"] != true || cfg["auth_required"] != true ||
-		cfg["server_port"] != float64(4466) || cfg["server_password"] != "password-from-0.1.x" {
-		t.Fatalf("OBS would come up on %v, and the app dials port 4466 with 0.1.x's password", cfg)
+		cfg["server_port"] != float64(4486) || cfg["server_password"] != "password-from-0.1.x" {
+		t.Fatalf("OBS would come up on %v, and the app dials port 4486 with 0.1.x's password", cfg)
 	}
-	if got := f.reload(t); got.OBSPassword != "password-from-0.1.x" || got.OBSPort != 4466 {
+	if got := f.reload(t); got.OBSPassword != "password-from-0.1.x" || got.OBSPort != 4486 {
 		t.Fatalf("the settings now hold port %d and another password: %v", got.OBSPort, got.OBSPassword != "password-from-0.1.x")
 	}
 

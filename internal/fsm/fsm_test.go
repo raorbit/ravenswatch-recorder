@@ -2,26 +2,23 @@ package fsm
 
 import (
 	"errors"
-	"fmt"
-	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 func wallNow() int64 { return time.Now().UnixMilli() }
 
-func TestGameInProgressIsAValidEntryState(t *testing.T) {
+func TestARunAlreadyBeingPlayedIsAValidEntry(t *testing.T) {
 	f := newFixture(t)
 
 	f.machine.OnFrame(playingFrame())
@@ -57,7 +54,7 @@ func TestReleaseIdleAudioOnlyWhileNothingRecords(t *testing.T) {
 		t.Fatalf("recording: detach calls = %d, want the captures kept", f.obs.detachCalls)
 	}
 
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 	f.obs.recording = true // an output the machine no longer tracks, e.g. started by hand in OBS
 	f.machine.ReleaseIdleAudio()
 	if f.obs.detachCalls != 1 {
@@ -162,10 +159,10 @@ func TestStopOrphanedRecordingReportsFalseWhenTheStopFails(t *testing.T) {
 	}
 }
 
-func TestHeroSelectionArmsEarlyEvenWithoutAPlayerBlock(t *testing.T) {
+func TestTheFirstChapterLoadingStartsTheRecording(t *testing.T) {
 	f := newFixture(t)
 
-	f.machine.OnFrame(frame().state(heroSelection).noHero().activity("").build())
+	f.machine.OnFrame(frame().state(game.StateLoading).build())
 
 	f.wantState(StateRecording)
 	f.wantStarts(1)
@@ -182,18 +179,17 @@ func TestDuplicateFramesStartExactlyOnce(t *testing.T) {
 	f.wantState(StateRecording)
 }
 
-// Dota streams arm-state frames at 10 Hz before the horn. They're all the same match, or one draft
-// would be shredded into dozens of tiny recordings.
-func TestRepeatedArmStateFramesOfTheSameDraftDoNotRoll(t *testing.T) {
+// The state is sent again every second. Repeats are all the same run.
+func TestRepeatedLoadingFramesDoNotRoll(t *testing.T) {
 	f := newFixture(t)
-	draft := frame().state(heroSelection).noHero().activity("").build()
+	draft := frame().state(game.StateLoading).build()
 
 	f.machine.OnFrame(draft)
 	for range 10 {
 		f.machine.OnFrame(draft)
 	}
 	for range 6 {
-		f.machine.OnFrame(frame().state(preGameState).noHero().activity("").build())
+		f.machine.OnFrame(frame().state(game.StateLoading).build())
 	}
 
 	f.wantStarts(1)
@@ -204,272 +200,149 @@ func TestRepeatedArmStateFramesOfTheSameDraftDoNotRoll(t *testing.T) {
 	f.wantState(StateRecording)
 }
 
-func TestArmStateWhileRecordingFinalizesTheOldRecordingAndStartsANewOne(t *testing.T) {
+// The game logs the seed only once the first chapter has loaded, well into the recording.
+func TestTheSeedArrivingLateBelongsToTheSameRecording(t *testing.T) {
 	f := newFixture(t)
-	f.machine.OnFrame(frame().matchID(111).state(inProgress).activity("playing").hero("npc_dota_hero_lina").build())
-
-	f.machine.OnFrame(frame().state(heroSelection).noHero().activity("").build())
-
-	f.wantState(StateRecording)
-	f.wantStops(1)
-	f.wantStarts(2)
-	rows := f.matches()
-	if len(rows) != 1 || *rows[0].DotaMatchID != 111 || rows[0].Hero != "npc_dota_hero_lina" {
-		t.Fatalf("rows = %+v", rows)
-	}
-	if f.machine.session == nil || f.machine.session.matchID != 0 {
-		t.Fatalf("session = %+v, want a fresh one", f.machine.session)
-	}
-}
-
-func TestADifferentMatchIDWhileRecordingFinalizesAndRedispatches(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().matchID(111).state(inProgress).activity("playing").hero("npc_dota_hero_lina").build())
-
-	f.machine.OnFrame(frame().matchID(222).state(inProgress).activity("playing").hero("npc_dota_hero_rubick").build())
-
-	f.wantState(StateRecording)
-	f.wantStops(1)
-	f.wantStarts(2)
-	rows := f.matches()
-	if len(rows) != 1 || *rows[0].DotaMatchID != 111 || rows[0].Hero != "npc_dota_hero_lina" {
-		t.Fatalf("rows = %+v", rows)
-	}
-	if f.machine.session.matchID != 222 || f.machine.session.hero != "npc_dota_hero_rubick" {
-		t.Fatalf("session = %+v", f.machine.session)
-	}
-}
-
-func TestHeroDemoWithDemoRecordingOffNeverStarts(t *testing.T) {
-	f := newFixture(t)
-
-	f.machine.OnFrame(frame().heroDemo().state(heroSelection).noHero().activity("").build())
-	for range 5 {
-		f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").build())
-	}
-
-	f.wantState(StateIdle)
-	f.wantStarts(0)
-	if rows := f.matches(); len(rows) != 0 {
-		t.Fatalf("rows = %d", len(rows))
-	}
-}
-
-func TestHeroDemoWithDemoRecordingOnRecordsLikeARealMatch(t *testing.T) {
-	f := newFixture(t)
-	f.enableDemoRecording()
-
-	f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").build())
-
-	f.wantState(StateRecording)
-	f.wantStarts(1)
-}
-
-func TestDemoArmFrameWhileRecordingARealMatchFinalizesButDoesNotStartTheDemo(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().matchID(111).state(inProgress).activity("playing").hero("npc_dota_hero_lina").build())
-
-	f.machine.OnFrame(frame().heroDemo().state(heroSelection).noHero().activity("").build())
-
-	f.wantState(StateIdle)
-	f.wantStops(1)
-	f.wantStarts(1)
-	if rows := f.matches(); len(rows) != 1 || *rows[0].DotaMatchID != 111 {
-		t.Fatalf("rows = %+v", rows)
-	}
-}
-
-// The demo enters straight at GAME_IN_PROGRESS, so neither the match-id guard (a demo's id is 0) nor
-// the arm-state guard can see the transition. Only the demo flag flip can.
-func TestDemoInProgressFrameWhileRecordingARealMatchRollsAndTheDemoStaysBlocked(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().matchID(111).state(inProgress).activity("playing").hero("npc_dota_hero_lina").build())
-
-	f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").build())
-
-	f.wantState(StateIdle)
-	f.wantStops(1)
-	f.wantStarts(1)
-	if rows := f.matches(); len(rows) != 1 || *rows[0].DotaMatchID != 111 {
-		t.Fatalf("rows = %+v", rows)
-	}
-}
-
-func TestRealMatchFrameWhileRecordingADemoRollsAndRecordsTheMatch(t *testing.T) {
-	f := newFixture(t)
-	f.enableDemoRecording()
-	f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").build())
-
-	f.machine.OnFrame(frame().matchID(222).state(inProgress).activity("playing").hero("npc_dota_hero_rubick").build())
-
-	f.wantState(StateRecording)
-	f.wantStops(1)
-	f.wantStarts(2)
-	rows := f.matches()
-	if len(rows) != 1 || rows[0].DotaMatchID != nil {
-		t.Fatalf("rows = %+v, want the demo finalized with no match id", rows)
-	}
-	if f.machine.session.matchID != 222 {
-		t.Fatalf("match id = %d", f.machine.session.matchID)
-	}
-}
-
-// The demo addon ships a map per season. A gate that knew hero_demo_main alone recorded a demo on
-// hero_demo_frostivus with the setting off.
-func TestHeroDemoOnASeasonalMapWithDemoRecordingOffNeverStarts(t *testing.T) {
-	f := newFixture(t)
-
-	f.machine.OnFrame(frame().heroDemoOn("hero_demo_frostivus").state(heroSelection).noHero().activity("").build())
-	for range 5 {
-		f.machine.OnFrame(frame().heroDemoOn("hero_demo_frostivus").state(inProgress).activity("playing").build())
-	}
-
-	f.wantState(StateIdle)
-	f.wantStarts(0)
-	if rows := f.matches(); len(rows) != 0 {
-		t.Fatalf("rows = %d", len(rows))
-	}
-}
-
-// A match is found while the demo runs. Its loading frames come before its HERO_SELECTION, carry its
-// id already and a player block back at 0/0/0.
-func TestNextMatchLoadingWhileRecordingASeasonalDemoEndsTheDemoWithoutThatMatchsID(t *testing.T) {
-	f := newFixture(t)
-	f.enableDemoRecording()
-	f.machine.OnFrame(frame().heroDemoOn("hero_demo_frostivus").state(inProgress).activity("playing").
-		hero("npc_dota_hero_abaddon").kills(53).deaths(1).build())
+	f.machine.OnFrame(frame().state(game.StateLoading).build())
 	f.wantState(StateRecording)
 
-	f.machine.OnFrame(frame().matchID(222).state(loadingState).noHero().activity("").build())
-
-	f.wantStops(1)
-	f.wantState(StateIdle) // a loading frame arms nothing
-	rows := f.matches()
-	if len(rows) != 1 || rows[0].DotaMatchID != nil {
-		t.Fatalf("rows = %+v, want the demo finalized with no match id", rows)
-	}
-	if rows[0].Hero != "npc_dota_hero_abaddon" || *rows[0].Kills != 53 || *rows[0].Deaths != 1 {
-		t.Fatalf("row = %+v, want the demo's own score, not the next match's zeros", rows[0])
-	}
-
-	f.machine.OnFrame(frame().matchID(222).state(heroSelection).noHero().activity("").build())
-
-	f.wantState(StateRecording)
-	f.wantStarts(2)
-	if f.machine.session.matchID != 222 {
-		t.Fatalf("match id = %d", f.machine.session.matchID)
-	}
-}
-
-// A match is accepted while the demo runs, and the demo closes to the menu before the match loads. A
-// menu frame has no map block, and its player block has no score in it, which reads as 0/0/0.
-func TestMenuFramesBetweenADemoAndTheNextMatchLeaveTheDemosScoreAlone(t *testing.T) {
-	f := newFixture(t)
-	f.enableDemoRecording()
-	f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").
-		hero("npc_dota_hero_life_stealer").build())
-	f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").
-		hero("npc_dota_hero_life_stealer").kills(1).build())
-
-	for range 3 {
-		f.machine.OnFrame(frame().mapName("").state(gsi.UnknownState).noHero().activity("menu").build())
-	}
-	f.wantState(StateRecording)
-	f.machine.OnFrame(frame().matchID(222).state(loadingState).noHero().activity("").build())
-
-	f.wantStops(1)
-	rows := f.matches()
-	if len(rows) != 1 || rows[0].DotaMatchID != nil {
-		t.Fatalf("rows = %+v, want the demo finalized with no match id", rows)
-	}
-	if rows[0].Hero != "npc_dota_hero_life_stealer" || *rows[0].Kills != 1 {
-		t.Fatalf("row = %+v, want the demo's own score, not the menu's zeros", rows[0])
-	}
-	if markers := f.markers(rows[0].ID); len(markers) != 1 || markers[0].Type != "kill" {
-		t.Fatalf("markers = %+v, want the demo's one kill", markers)
-	}
-}
-
-// The same menu frames after a real match is left without a POST_GAME: the row is enriched later,
-// but until then it shows what was recorded.
-func TestMenuFramesAfterLeavingAMatchLeaveItsScoreAlone(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().matchID(111).state(inProgress).activity("playing").
-		kills(4).deaths(2).assists(9).build())
-
-	f.machine.OnFrame(frame().mapName("").state(gsi.UnknownState).noHero().activity("menu").build())
-	f.machine.ForceFinalize()
-
-	rows := f.matches()
-	if len(rows) != 1 || *rows[0].Kills != 4 || *rows[0].Deaths != 2 || *rows[0].Assists != 9 {
-		t.Fatalf("rows = %+v, want 4/2/9", rows)
-	}
-}
-
-// A local lobby: not a demo map, match id 0 throughout. It is left without a POST_GAME, then a real
-// match loads. Nothing but the id tells the two apart before HERO_SELECTION.
-func TestMatchIDAppearingAfterAnIDlessGameWasInProgressRollsInsteadOfBeingAdopted(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().state(inProgress).activity("playing").hero("npc_dota_hero_lina").kills(7).build())
-	f.wantState(StateRecording)
-
-	f.machine.OnFrame(frame().matchID(222).state(loadingState).noHero().activity("").build())
-
-	f.wantStops(1)
-	f.wantState(StateIdle)
-	rows := f.matches()
-	if len(rows) != 1 || rows[0].DotaMatchID != nil || *rows[0].Kills != 7 {
-		t.Fatalf("rows = %+v", rows)
-	}
-}
-
-// The first frames of a draft may not carry the id yet. Until the game is in progress a late id is
-// this match's own and must not split it.
-func TestMatchIDArrivingBeforeGameInProgressIsAdoptedByTheSameRecording(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().state(heroSelection).noHero().activity("").build())
-	f.wantState(StateRecording)
-
-	f.machine.OnFrame(frame().matchID(111).state(strategyState).noHero().activity("").build())
-	f.machine.OnFrame(frame().matchID(111).state(inProgress).activity("playing").build())
+	f.machine.OnFrame(frame().runID(111).state(game.StateLoading).build())
+	f.machine.OnFrame(frame().runID(111).build())
 
 	f.wantStops(0)
 	f.wantStarts(1)
-	if f.machine.session.matchID != 111 {
-		t.Fatalf("match id = %d", f.machine.session.matchID)
+	if f.machine.session.runID != 111 {
+		t.Fatalf("run id = %d", f.machine.session.runID)
 	}
 }
 
-// A heartbeat frame has no map block, which carries no identity, so it can't flip the demo guard.
-func TestMapNamelessHeartbeatWhileRecordingADemoDoesNotRoll(t *testing.T) {
+func TestARunIsOneRecordingWithAMarkerForEachChapter(t *testing.T) {
 	f := newFixture(t)
-	f.enableDemoRecording()
-	f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").build())
+	at := func(seconds int64, b *frameBuilder) { f.machine.OnFrame(b.mono(anchorNanos + seconds*1e9).build()) }
+	at(0, frame().state(game.StateLoading))
+	at(10, frame().runID(42))
+	at(11, frame().runID(42))
+	at(60, frame().runID(42).state(game.StateLoading))
+	at(62, frame().runID(42).state(game.StateLoading).chapter(2).level("Map_Storm_Island_LiveOps_Update5"))
+	at(70, frame().runID(42).chapter(2).level("Map_Storm_Island_LiveOps_Update5"))
+	f.advanceSeconds(100)
+	f.machine.OnFrame(runOverFrame())
 
-	for range 3 {
-		f.machine.OnFrame(frame().mapName("").state(gsi.UnknownState).noHero().noPlayer().build())
-	}
-	f.machine.OnFrame(frame().heroDemo().state(inProgress).activity("playing").build())
-
-	f.wantState(StateRecording)
-	f.wantStops(0)
+	f.wantState(StateIdle)
 	f.wantStarts(1)
+	f.wantStops(1)
+	rows := f.matches()
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	row := rows[0]
+	if *row.RunID != 42 || *row.Chapter != 2 || row.Level != "Map_Storm_Island_LiveOps_Update5" || *row.DurationS != 100 ||
+		row.VideoPath != `C:\videos\match.mkv` || row.EnrichmentState != "pending" {
+		t.Fatalf("row = %+v", row)
+	}
+	markers := f.markers(row.ID)
+	if len(markers) != 2 || markers[0].Label != "Dark Hills" || markers[0].VideoOffsetS != 10 ||
+		markers[1].Label != "Storm Island" || markers[1].VideoOffsetS != 70 {
+		t.Fatalf("markers = %+v", markers)
+	}
+
+	// A screenshot after the scene goes idle is black, so the thumbnail must come first.
+	if f.thumbs.calls.Load() != 1 {
+		t.Fatalf("thumbnail calls = %d", f.thumbs.calls.Load())
+	}
+	if f.thumbs.atSeq.Load() >= f.obs.stoppedAtSeq {
+		t.Error("the thumbnail must be captured before the stop")
+	}
+	if f.events.count("match.recorded") != 1 {
+		t.Errorf("match.recorded events = %d", f.events.count("match.recorded"))
+	}
+}
+
+func TestARecordingThatBeginsMidChapterSaysWhereItIs(t *testing.T) {
+	f := newFixture(t)
+	f.machine.OnFrame(frame().chapter(3).level("Map_Avalon_LiveOps_Update5").mono(anchorNanos).build())
+	f.machine.OnFrame(runOverFrame())
+	if markers := f.markers(f.matches()[0].ID); len(markers) != 1 || markers[0].Label != "Avalon" || markers[0].VideoOffsetS != 0 {
+		t.Fatalf("markers = %+v", markers)
+	}
+}
+
+func TestTheLobbyEndsARecordingToo(t *testing.T) {
+	f := newFixture(t)
+	f.machine.OnFrame(playingFrame())
+	f.machine.OnFrame(game.Frame{State: game.StateLobby})
+	f.wantState(StateIdle)
+	f.wantStops(1)
+}
+
+// The end of a run can be missed. The next run must still get a recording of its own.
+func TestAnotherRunWhileRecordingFinalizesAndStartsAgain(t *testing.T) {
+	for name, next := range map[string]game.Frame{
+		"another seed":        frame().runID(222).build(),
+		"back to chapter one": loadingFrame(),
+		"both":                frame().runID(222).build(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.machine.OnFrame(frame().runID(111).chapter(2).build())
+			f.machine.OnFrame(next)
+			f.wantState(StateRecording)
+			f.wantStops(1)
+			f.wantStarts(2)
+			if rows := f.matches(); len(rows) != 1 || *rows[0].RunID != 111 {
+				t.Fatalf("rows = %+v", rows)
+			}
+			if got := f.machine.session.runID; got != next.RunID {
+				t.Fatalf("the new recording's run is %d, want %d", got, next.RunID)
+			}
+		})
+	}
+}
+
+func TestTheHotkeyMarksTheMomentWhileRecording(t *testing.T) {
+	f := newFixture(t)
+	if f.machine.AddMarker() {
+		t.Fatal("marked with nothing recording")
+	}
+	f.machine.OnFrame(loadingFrame())
+	f.advanceSeconds(30)
+	if !f.machine.AddMarker() {
+		t.Fatal("not marked while recording")
+	}
+	if events := f.events_(f.machine.session.surrogateID); len(events) != 1 || events[0].Type != "marker" {
+		t.Fatalf("the marker isn't in the journal: %+v", events)
+	}
+	f.advanceSeconds(30)
+	f.machine.OnFrame(runOverFrame())
+	markers := f.markers(f.matches()[0].ID)
+	if len(markers) != 1 || markers[0].Type != "manual" || markers[0].VideoOffsetS != 30 || markers[0].Source != "hotkey" {
+		t.Fatalf("markers = %+v", markers)
+	}
+}
+
+// The next frame comes a second later. Without the hold it would start recording again.
+func TestStoppingByHandLeavesTheRestOfTheRunAlone(t *testing.T) {
+	f := newFixture(t)
+	f.machine.OnFrame(playingFrame())
+	f.machine.StopByUser()
+	f.wantState(StateIdle)
+	for range 3 {
+		f.machine.OnFrame(playingFrame())
+	}
+	f.machine.OnFrame(frame().chapter(2).build())
+	f.wantStarts(1)
+
+	f.machine.OnFrame(runOverFrame())
+	f.machine.OnFrame(loadingFrame())
+	f.wantState(StateRecording)
+	f.wantStarts(2)
 }
 
 func TestUnknownStateIsANoOp(t *testing.T) {
 	f := newFixture(t)
 
-	f.machine.OnFrame(frame().state(gsi.UnknownState).build())
-	f.machine.OnFrame(frame().state("DOTA_GAMERULES_STATE_SOME_FUTURE_STATE").build())
-
-	f.wantState(StateIdle)
-	f.wantStarts(0)
-}
-
-func TestGameInProgressWithMenuActivityDoesNotStart(t *testing.T) {
-	f := newFixture(t)
-
-	f.machine.OnFrame(frame().state(inProgress).activity("menu").build())
+	f.machine.OnFrame(frame().state(game.StateUnknown).build())
+	f.machine.OnFrame(frame().state("SOME_FUTURE_STATE").build())
 
 	f.wantState(StateIdle)
 	f.wantStarts(0)
@@ -503,58 +376,13 @@ func TestOBSConnectedButNotReadyStaysIdleAndRetriesWhenReady(t *testing.T) {
 	f.wantStarts(1)
 }
 
-func TestPostGameStopsAndPersistsOneMatchRowWithItsMarkers(t *testing.T) {
+// run_id isn't unique, so a split run keeps its link on every part and each gets the outcome.
+func TestARunThatAlreadyHasARecordingKeepsTheLinkOnBoth(t *testing.T) {
 	f := newFixture(t)
-	hero := "npc_dota_hero_drow_ranger"
-	f.machine.OnFrame(frame().state(inProgress).hero(hero).kills(0).deaths(0).assists(0).build())
-	f.wantState(StateRecording)
-
-	f.machine.OnFrame(frame().state(inProgress).hero(hero).kills(1).deaths(0).assists(0).alive(true).build())
-	f.machine.OnFrame(frame().state(inProgress).hero(hero).kills(2).deaths(1).assists(0).alive(false).build())
-	f.machine.OnFrame(postGameFrame())
-
-	f.wantState(StateIdle)
-	f.wantStops(1)
-
-	rows := f.matches()
-	if len(rows) != 1 {
-		t.Fatalf("rows = %d, want 1", len(rows))
-	}
-	row := rows[0]
-	if row.Hero != hero || *row.Kills != 2 || *row.Deaths != 1 || row.VideoPath != `C:\videos\match.mkv` || row.EnrichmentState != "pending" {
-		t.Fatalf("row = %+v", row)
-	}
-
-	var types []string
-	for _, marker := range f.markers(row.ID) {
-		types = append(types, marker.Type)
-	}
-	sort.Strings(types)
-	if fmt.Sprint(types) != "[death kill kill]" {
-		t.Fatalf("markers = %v", types)
-	}
-
-	// A screenshot after the scene goes idle is black, so the thumbnail must come first.
-	if f.thumbs.calls.Load() != 1 {
-		t.Fatalf("thumbnail calls = %d", f.thumbs.calls.Load())
-	}
-	if f.thumbs.atSeq.Load() >= f.obs.stoppedAtSeq {
-		t.Error("the thumbnail must be captured before the stop")
-	}
-	if f.events.count("match.recorded") != 1 {
-		t.Errorf("match.recorded events = %d", f.events.count("match.recorded"))
-	}
-}
-
-// dota_match_id isn't unique since V7, so a split match keeps its link on every part and each is
-// enriched.
-func TestPostGameWhenTheMatchIDIsAlreadyRecordedKeepsTheLinkOnBoth(t *testing.T) {
-	f := newFixture(t)
-	const matchID = int64(8873844218)
+	const runID = int64(8873844218)
 	existing, err := f.store.InsertMatch(ctx, store.NewMatch{
-		DotaMatchID:         int64Ptr(matchID),
+		RunID:               int64Ptr(runID),
 		EnrichmentState:     "enriched",
-		Hero:                "npc_dota_hero_spectre",
 		Result:              "loss",
 		DurationS:           intPtr(600),
 		PlayedAt:            int64Ptr(1_000),
@@ -566,9 +394,9 @@ func TestPostGameWhenTheMatchIDIsAlreadyRecordedKeepsTheLinkOnBoth(t *testing.T)
 		t.Fatal(err)
 	}
 
-	f.machine.OnFrame(frame().matchID(matchID).state(inProgress).hero("npc_dota_hero_spectre").build())
+	f.machine.OnFrame(frame().runID(runID).build())
 	f.wantState(StateRecording)
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	f.wantState(StateIdle)
 	rows := f.matches()
@@ -577,14 +405,14 @@ func TestPostGameWhenTheMatchIDIsAlreadyRecordedKeepsTheLinkOnBoth(t *testing.T)
 	}
 	var fresh store.Match
 	for _, row := range rows {
-		if *row.DotaMatchID != matchID {
+		if *row.RunID != runID {
 			t.Fatalf("row lost its match link: %+v", row)
 		}
 		if row.ID != existing {
 			fresh = row
 		}
 	}
-	if fresh.EnrichmentState != "pending" || fresh.VideoPath != `C:\videos\match.mkv` || fresh.Hero != "npc_dota_hero_spectre" {
+	if fresh.EnrichmentState != "pending" || fresh.VideoPath != `C:\videos\match.mkv` {
 		t.Fatalf("fresh = %+v", fresh)
 	}
 	if f.events.count("match.recorded") != 1 {
@@ -594,24 +422,24 @@ func TestPostGameWhenTheMatchIDIsAlreadyRecordedKeepsTheLinkOnBoth(t *testing.T)
 
 func TestJournalTracksTheSessionAndIsDeletedOnASuccessfulFinalize(t *testing.T) {
 	f := newFixture(t)
-	f.machine.OnFrame(frame().wall(1_000).state(inProgress).hero("npc_dota_hero_rubick").kills(0).deaths(0).assists(0).build())
+	f.machine.OnFrame(frame().wall(1_000).state(game.StateLoading).build())
 
 	sessionID := f.machine.session.surrogateID
 	sessions := f.unfinished()
 	if len(sessions) != 1 || sessions[0].SessionID != sessionID || sessions[0].State != "recording" ||
-		sessions[0].Hero != "npc_dota_hero_rubick" || *sessions[0].LastFrameWallMs != 1_000 {
+		*sessions[0].Chapter != 1 || *sessions[0].LastFrameWallMs != 1_000 {
 		t.Fatalf("sessions = %+v", sessions)
 	}
 
-	f.machine.OnFrame(frame().wall(2_000).state(inProgress).hero("npc_dota_hero_rubick").kills(1).deaths(0).assists(0).paused(true).build())
-	f.machine.OnFrame(frame().wall(3_000).state(inProgress).hero("npc_dota_hero_rubick").kills(1).deaths(0).assists(0).paused(false).build())
+	f.machine.OnFrame(frame().wall(2_000).paused(true).build())
+	f.machine.OnFrame(frame().wall(3_000).paused(false).build())
 
 	events := f.events_(sessionID)
 	if len(events) != 3 || events[0].Type != "marker" || events[1].Type != "pause_open" || events[2].Type != "pause_close" {
 		t.Fatalf("events = %+v", events)
 	}
 
-	f.machine.OnFrame(frame().wall(4_000).state(postGameState).noHero().build())
+	f.machine.OnFrame(frame().wall(4_000).state(game.StateRunOver).build())
 
 	if rows := f.matches(); len(rows) != 1 {
 		t.Fatalf("rows = %d", len(rows))
@@ -640,17 +468,17 @@ func TestPersistedAnchorAndMarkerOffsetsUseTheOBSConfirmedStart(t *testing.T) {
 		return anchorNanos + 8_000_000_000
 	}, wallNow))
 
-	machine.OnFrame(frame().wall(confirmedMs - 20_000).mono(anchorNanos).state(inProgress).hero("npc_dota_hero_rubick").kills(0).deaths(0).assists(0).build())
+	machine.OnFrame(frame().wall(confirmedMs - 20_000).mono(anchorNanos).state(game.StateLoading).build())
 	// If the offset regressed to the wall clock this would read 13.5, not 3.5.
-	machine.OnFrame(frame().wall(confirmedMs + 10_000).mono(anchorNanos + 3_500_000_000).state(inProgress).hero("npc_dota_hero_rubick").kills(1).deaths(0).assists(0).build())
-	machine.OnFrame(frame().wall(confirmedMs + 8_000).mono(anchorNanos + 8_000_000_000).state(postGameState).noHero().build())
+	machine.OnFrame(frame().wall(confirmedMs + 10_000).mono(anchorNanos + 3_500_000_000).build())
+	machine.OnFrame(frame().wall(confirmedMs + 8_000).mono(anchorNanos + 8_000_000_000).state(game.StateRunOver).build())
 
 	row := f.matches()[0]
 	if *row.RecordStartedWallMs != confirmedMs {
 		t.Errorf("record started = %d, want %d", *row.RecordStartedWallMs, confirmedMs)
 	}
 	markers := f.markers(row.ID)
-	if len(markers) != 1 || markers[0].Type != "kill" || math.Abs(markers[0].VideoOffsetS-3.5) > 0.001 {
+	if len(markers) != 1 || markers[0].Type != "chapter" || math.Abs(markers[0].VideoOffsetS-3.5) > 0.001 {
 		t.Fatalf("markers = %+v", markers)
 	}
 }
@@ -668,16 +496,16 @@ func TestFinalizeDurationAndMarkerClampFollowTheMonotonicClock(t *testing.T) {
 		return finalize
 	}, func() int64 { return backwardWall }))
 
-	machine.OnFrame(frame().mono(anchor).state(inProgress).hero("npc_dota_hero_lina").kills(0).deaths(0).assists(0).build())
-	machine.OnFrame(frame().mono(anchor + 250*1_000_000_000).state(inProgress).hero("npc_dota_hero_lina").kills(1).deaths(0).assists(0).build())
-	machine.OnFrame(postGameFrame())
+	machine.OnFrame(frame().mono(anchor).state(game.StateLoading).build())
+	machine.OnFrame(frame().mono(anchor + 250*1_000_000_000).build())
+	machine.OnFrame(runOverFrame())
 
 	row := f.matches()[0]
 	if *row.DurationS != 300 {
 		t.Errorf("duration = %d, want 300", *row.DurationS)
 	}
 	markers := f.markers(row.ID)
-	if len(markers) != 1 || markers[0].Type != "kill" || math.Abs(markers[0].VideoOffsetS-250) > 0.001 {
+	if len(markers) != 1 || markers[0].Type != "chapter" || math.Abs(markers[0].VideoOffsetS-250) > 0.001 {
 		t.Fatalf("markers = %+v", markers)
 	}
 }
@@ -694,9 +522,9 @@ func TestAMarkerInTheFinalPartialSecondIsNotFlooredByTheDurationClamp(t *testing
 		return finalize
 	}, wallNow))
 
-	machine.OnFrame(frame().mono(anchor).state(inProgress).hero("npc_dota_hero_lina").kills(0).deaths(0).assists(0).build())
-	machine.OnFrame(frame().mono(anchor + 300_500_000_000).state(inProgress).hero("npc_dota_hero_lina").kills(1).deaths(0).assists(0).build())
-	machine.OnFrame(postGameFrame())
+	machine.OnFrame(frame().mono(anchor).state(game.StateLoading).build())
+	machine.OnFrame(frame().mono(anchor + 300_500_000_000).build())
+	machine.OnFrame(runOverFrame())
 
 	row := f.matches()[0]
 	if *row.DurationS != 300 {
@@ -717,7 +545,7 @@ func TestFinalizePersistsTheRealVideoFileSizeForRetention(t *testing.T) {
 	f.obs.savedPath = video
 
 	f.machine.OnFrame(playingFrame())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	row := f.matches()[0]
 	info, _ := os.Stat(video)
@@ -735,7 +563,7 @@ func TestTheFileOBSClosesAfterFinalizeCorrectsTheStoredSize(t *testing.T) {
 	}
 	f.obs.savedPath = video
 	f.machine.OnFrame(playingFrame())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 	early := *f.matches()[0].FileSizeBytes
 
 	file, err := os.OpenFile(video, os.O_APPEND|os.O_WRONLY, 0o644)
@@ -764,7 +592,7 @@ func TestAClosedFileThatIsNoRowsVideoChangesNothing(t *testing.T) {
 	}
 	f.obs.savedPath = video
 	f.machine.OnFrame(playingFrame())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 	before := f.matches()
 
 	stray := filepath.Join(f.dir, "obs-stopped-this-one-itself.mp4")
@@ -785,7 +613,7 @@ func TestThumbnailFailureDoesNotLoseTheRecording(t *testing.T) {
 	f.thumbs.err = errors.New("no scene")
 
 	f.machine.OnFrame(playingFrame())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	rows := f.matches()
 	if len(rows) != 1 || rows[0].ThumbPath != "" {
@@ -803,7 +631,7 @@ func TestThumbnailPanicDoesNotLoseTheRecording(t *testing.T) {
 	f.thumbs.panicMsg = "boom"
 
 	f.machine.OnFrame(playingFrame())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	if rows := f.matches(); len(rows) != 1 {
 		t.Fatalf("rows = %d, want the row persisted anyway", len(rows))
@@ -830,20 +658,6 @@ func TestForceFinalizeStopsAnInFlightRecording(t *testing.T) {
 	}
 }
 
-func TestAPlayerBlockDropoutThenForceFinalizeKeepsTheLastGoodScore(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().state(inProgress).hero("npc_dota_hero_juggernaut").kills(2).deaths(1).assists(3).build())
-	f.wantState(StateRecording)
-
-	f.machine.OnFrame(frame().state(inProgress).hero("npc_dota_hero_juggernaut").noPlayer().build())
-	f.machine.ForceFinalize()
-
-	row := f.matches()[0]
-	if *row.Kills != 2 || *row.Deaths != 1 || *row.Assists != 3 {
-		t.Fatalf("row = %+v", row)
-	}
-}
-
 // A stuck STOPPING would silently kill recording for the rest of the session.
 func TestPersistFailureDuringFinalizeDoesNotStrandStoppingAndCanRecordAgain(t *testing.T) {
 	f := newFixture(t)
@@ -851,7 +665,7 @@ func TestPersistFailureDuringFinalizeDoesNotStrandStoppingAndCanRecordAgain(t *t
 	f.wantState(StateRecording)
 	f.failWrites("matches")
 
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 	f.wantState(StateIdle)
 	f.wantStops(1)
 
@@ -866,7 +680,7 @@ func TestPersistFailureDuringFinalizeKeepsTheJournalForRecovery(t *testing.T) {
 	sessionID := f.machine.session.surrogateID
 	f.failWrites("matches")
 
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	if rows := f.matches(); len(rows) != 0 {
 		t.Fatalf("rows = %d", len(rows))
@@ -883,7 +697,7 @@ func TestAnUnexpectedStopFailureStillPersistsTheRowAndResetsToIdle(t *testing.T)
 	f.obs.stopFailsHard = true
 
 	f.machine.OnFrame(playingFrame())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	f.wantState(StateIdle)
 	f.wantStops(2)
@@ -898,7 +712,7 @@ func TestATransientStopFailureRetriesOnceAndPersistsTheVideoPath(t *testing.T) {
 	f.obs.stopFailures = 1
 
 	f.machine.OnFrame(playingFrame())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	f.wantState(StateIdle)
 	f.wantStops(2)
@@ -917,7 +731,7 @@ func TestAStopFailureWithoutAnActiveRecordingDoesNotRetry(t *testing.T) {
 
 	f.machine.OnFrame(playingFrame())
 	f.obs.recording = false
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	f.wantState(StateIdle)
 	f.wantStops(1)
@@ -936,7 +750,7 @@ func TestAStopFailureAfterOBSStoppedTheOutputItselfKeepsTheFileItReported(t *tes
 	f.machine.OnFrame(playingFrame())
 	f.obs.recording = false
 	f.obs.lastStoppedPath = `C:\videos\stopped-by-obs.mkv`
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	f.wantState(StateIdle)
 	f.wantStops(1)
@@ -965,7 +779,7 @@ func TestConcurrentForceFinalizeAndPostGameFinalizeExactlyOnce(t *testing.T) {
 		})
 		wg.Go(func() {
 			<-start
-			f.machine.OnFrame(postGameFrame())
+			f.machine.OnFrame(runOverFrame())
 		})
 		close(start)
 
@@ -988,7 +802,7 @@ func TestConcurrentForceFinalizeAndPostGameFinalizeExactlyOnce(t *testing.T) {
 	}
 }
 
-// The GSI goroutine, the watchdog and the manual stop all drive the machine at once. The state must
+// The frame feed, the watchdog and the manual stop all drive the machine at once. The state must
 // come out consistent, with one row per recording that finalized, and nothing left hanging.
 func TestFramesWatchdogAndManualStopRaceWithoutCorruptingTheMachine(t *testing.T) {
 	f := newFixture(t)
@@ -1002,9 +816,9 @@ func TestFramesWatchdogAndManualStopRaceWithoutCorruptingTheMachine(t *testing.T
 		for i := range frames {
 			switch {
 			case i%50 == 49:
-				f.machine.OnFrame(postGameFrame())
+				f.machine.OnFrame(runOverFrame())
 			default:
-				f.machine.OnFrame(frame().state(inProgress).kills(i).build())
+				f.machine.OnFrame(frame().chapter(1 + i%50).build())
 			}
 		}
 	})
@@ -1093,61 +907,5 @@ func TestDeleteIfEmptyOnlyTouchesEmptyFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(full); err != nil {
 		t.Errorf("file with bytes: %v", err)
-	}
-}
-
-// The clipper gets the kills only, at their live offsets, with the unfloored duration to clamp to.
-func TestAFinalizedRecordingOffersItsKillsToTheAutoClipper(t *testing.T) {
-	f := newFixture(t)
-	const anchor = int64(2_000_000_000_000)
-	finalize := anchor + 300_750_000_000
-	machine := f.newMachine(steppingClock(func(read int) int64 {
-		if read == 0 {
-			return anchor
-		}
-		return finalize
-	}, wallNow))
-
-	machine.OnFrame(frame().mono(anchor).state(inProgress).hero("npc_dota_hero_lina").kills(0).deaths(0).assists(0).build())
-	machine.OnFrame(frame().mono(anchor + 100*1_000_000_000).state(inProgress).hero("npc_dota_hero_lina").kills(1).deaths(0).assists(0).build())
-	machine.OnFrame(frame().mono(anchor + 150*1_000_000_000).state(inProgress).hero("npc_dota_hero_lina").kills(1).deaths(1).assists(0).build())
-	machine.OnFrame(frame().mono(anchor + 250*1_000_000_000).state(inProgress).hero("npc_dota_hero_lina").kills(2).deaths(1).assists(0).build())
-	if len(f.clipper.recorded()) != 0 {
-		t.Fatal("the clipper was asked before the recording was saved")
-	}
-	machine.OnFrame(postGameFrame())
-
-	calls := f.clipper.recorded()
-	if len(calls) != 1 {
-		t.Fatalf("clipper calls = %d, want 1", len(calls))
-	}
-	call := calls[0]
-	if call.matchRowID != f.matches()[0].ID {
-		t.Errorf("match row = %d, want %d", call.matchRowID, f.matches()[0].ID)
-	}
-	if len(call.kills) != 2 || math.Abs(call.kills[0]-100) > 0.001 || math.Abs(call.kills[1]-250) > 0.001 {
-		t.Errorf("kills = %v, want the two kill offsets and not the death", call.kills)
-	}
-	if math.Abs(call.durationClampS-300.75) > 0.001 {
-		t.Errorf("duration clamp = %v, want the unfloored 300.75", call.durationClampS)
-	}
-}
-
-func TestAMachineWithoutAnAutoClipperStillFinalizes(t *testing.T) {
-	f := newFixture(t)
-	machine := New(Options{
-		Recorder: f.obs,
-		Thumbs:   f.thumbs,
-		Store:    f.store,
-		Settings: f.settings,
-		Clock:    clock.New(f.nanos.Load, wallNow),
-		Logger:   slog.New(slog.NewTextHandler(f.logs, nil)),
-	})
-
-	machine.OnFrame(frame().state(inProgress).hero("npc_dota_hero_lina").kills(0).deaths(0).assists(0).build())
-	machine.OnFrame(postGameFrame())
-
-	if len(f.matches()) != 1 || machine.State() != StateIdle {
-		t.Fatalf("matches = %d, state = %v", len(f.matches()), machine.State())
 	}
 }

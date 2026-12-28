@@ -22,7 +22,7 @@ const (
 	lowDiskToastID = "low-disk"
 
 	orphanTitle  = "OBS is still recording"
-	orphanBody   = "A recording is running that the recorder has lost track of. Open Dota 2 Recorder to stop it."
+	orphanBody   = "A recording is running that the recorder has lost track of. Open Ravenswatch Recorder to stop it."
 	lowDiskTitle = "Low disk space"
 )
 
@@ -32,7 +32,7 @@ type StatusReading struct {
 	Recording bool
 	// FSMState is the state machine's state: IDLE, ARMED, RECORDING or STOPPING.
 	FSMState string
-	// OBSWanted is whether OBS should be running: Dota is open or a frame arrived lately.
+	// OBSWanted is whether OBS should be running: the game runs or did a moment ago.
 	OBSWanted bool
 	// LowDisk is the latest low-disk observation, nil while the video drive is healthy.
 	LowDisk *LowDiskReading

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // The orphan scan's basename gate can't tell this recorder's files from the user's: OBS writes its

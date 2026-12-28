@@ -1,4 +1,4 @@
-// Command dotarec is the app: one process holding the recorder core, the tray and, while it is open,
+// Command ravenrec is the app: one process holding the recorder core, the tray and, while it is open,
 // the window.
 package main
 
@@ -16,15 +16,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/build"
-	"github.com/raorbit/dota-recorder-go/frontend"
-	"github.com/raorbit/dota-recorder-go/internal/appinfo"
-	"github.com/raorbit/dota-recorder-go/internal/bridge"
-	"github.com/raorbit/dota-recorder-go/internal/core"
-	"github.com/raorbit/dota-recorder-go/internal/logging"
-	"github.com/raorbit/dota-recorder-go/internal/setup"
-	"github.com/raorbit/dota-recorder-go/internal/shell"
-	"github.com/raorbit/dota-recorder-go/internal/update"
+	"github.com/raorbit/ravenswatch-recorder/build"
+	"github.com/raorbit/ravenswatch-recorder/frontend"
+	"github.com/raorbit/ravenswatch-recorder/internal/appinfo"
+	"github.com/raorbit/ravenswatch-recorder/internal/bridge"
+	"github.com/raorbit/ravenswatch-recorder/internal/core"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/logging"
+	"github.com/raorbit/ravenswatch-recorder/internal/shell"
+	"github.com/raorbit/ravenswatch-recorder/internal/update"
 )
 
 func main() {
@@ -34,7 +34,7 @@ func main() {
 func run() int {
 	logDir, err := appinfo.LogDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "dotarec:", err)
+		fmt.Fprintln(os.Stderr, "ravenrec:", err)
 		showStartupFailure(err, "", "")
 		return 1
 	}
@@ -44,10 +44,10 @@ func run() int {
 	if err := serve(logger, wailsLogger, logDir); err != nil {
 		var updating *updatingInstead
 		if errors.As(err, &updating) {
-			logger.Info("dotarec: exiting for the update", "version", updating.version)
+			logger.Info("ravenrec: exiting for the update", "version", updating.version)
 			return 0
 		}
-		logger.Error("dotarec: exiting", "err", err)
+		logger.Error("ravenrec: exiting", "err", err)
 		// Only a newer version can put right a start that fails, and only this start can fetch it.
 		installing, newer := rescueByUpdating(logger)
 		if installing {
@@ -67,22 +67,22 @@ func run() int {
 func keepCrashTrace(logger *slog.Logger, logDir string) (lastRunCrashed bool) {
 	file, lastCrash, err := logging.OpenCrashFile(logDir)
 	if lastCrash != "" {
-		logger.Warn("dotarec: the last run crashed, and the runtime's account of it is kept", "file", lastCrash)
+		logger.Warn("ravenrec: the last run crashed, and the runtime's account of it is kept", "file", lastCrash)
 	}
 	if err != nil {
-		logger.Warn("dotarec: a crash in this run won't leave a trace", "err", err)
+		logger.Warn("ravenrec: a crash in this run won't leave a trace", "err", err)
 		return lastCrash != ""
 	}
 	// SetCrashOutput keeps a duplicate of the handle, so this one can go.
 	defer file.Close()
 	if err := debug.SetCrashOutput(file, debug.CrashOptions{}); err != nil {
-		logger.Warn("dotarec: a crash in this run won't leave a trace", "err", err)
+		logger.Warn("ravenrec: a crash in this run won't leave a trace", "err", err)
 	}
 	return lastCrash != ""
 }
 
 func serve(logger, wailsLogger *slog.Logger, logDir string) error {
-	logger.Info("dotarec: starting", "version", appinfo.Version, "pid", os.Getpid())
+	logger.Info("ravenrec: starting", "version", appinfo.Version, "pid", os.Getpid())
 	if keepCrashTrace(logger, logDir) {
 		// A version that crashes at every start never reaches its updater's first check, two minutes
 		// in. So after a crash the newer version is looked for first, and installed if there is one.
@@ -101,10 +101,6 @@ func serve(logger, wailsLogger *slog.Logger, logDir string) error {
 	}
 	options, err := recorderOptions(logger)
 	if err != nil {
-		return err
-	}
-	// Before anything opens the data folder, a dry run included: that too runs crash recovery on it.
-	if err := soakStillToMergeBack(appinfo.IsInstalledBuild(), options.DataDir, options.DatabasePath, os.Getenv); err != nil {
 		return err
 	}
 	options.BridgeToken = token
@@ -148,32 +144,16 @@ func serve(logger, wailsLogger *slog.Logger, logDir string) error {
 		OnFatal: func(err error) { showFatalFailure(err, logDir) },
 	})
 	// Only now: shell.New exits a second launch, which must never get as far as the database, crash
-	// recovery or these ports.
+	// recovery or this port.
 	//
-	// The ports come before the recorder. This app's data folder and its ports are the ones 0.1.x
-	// uses, the single-instance lock only knows this app, and a running 0.1.x holds both ports. So a
-	// launch beside it stops here, with the port named in the dialog, before it has opened the
-	// database 0.1.x is writing or run crash recovery on a recording 0.1.x is in the middle of. A
-	// request that arrives before the recorder is up waits for it.
+	// The port comes before the recorder, so a launch that can't have it stops before it has opened the
+	// database. A request that arrives before the recorder is up waits for it.
 	bridgeListener, err := servers.listen("bridge", appinfo.BridgePort)
 	if err != nil {
 		return err
 	}
-	gsiListener, err := servers.listen("gsi", appinfo.GSIPort)
-	if err != nil {
-		servers.shutdown()
-		return err
-	}
 	// After an unattended update the new version comes back the way the old one was: in the tray.
-	// Read only now. A second launch has exited inside shell.New, so it can't use the marker up, and
-	// a launch beside a running 0.1.x has stopped at the ports: that one must not take 0.1.x's
-	// preferences either, or the copy made then would stand for good and miss a change the user
-	// makes in 0.1.x before the real hand-over.
-	legacyUserData, err := appinfo.LegacyUserDataDir()
-	if err != nil {
-		logger.Warn("dotarec: 0.1.x's own folder can't be found, so nothing is taken over from it", "err", err)
-	}
-	if adoptLegacyShellState(logger, options.DataDir, legacyUserData, time.Now()) {
+	if update.ConsumeRelaunchHiddenMarker(options.DataDir, time.Now()) {
 		app.StartHidden()
 	}
 	recorder, err = core.Start(options)
@@ -183,39 +163,8 @@ func serve(logger, wailsLogger *slog.Logger, logDir string) error {
 	}
 	defer shutdown()
 	servers.serve("bridge", bridgeListener, recorder.BridgeHandler())
-	servers.serve("gsi", gsiListener, recorder.GSIHandler())
 	startUpdater(updates, logger, app, prefs, options.DataDir, status)
 	return app.Run()
-}
-
-// adoptLegacyShellState takes over what 0.1.x's Electron shell kept in a folder of its own,
-// legacyDir, and this app keeps in dataDir, and reports whether this launch should stay in the tray.
-// It matters once, on the first launch after an install has updated into this app:
-//
-//   - app-prefs.json (launch at sign-in, auto-update) is copied across when this app has none. The
-//     shell reads it when it starts, so this has to run before then.
-//   - A fresh relaunch-hidden marker means the update was installed unattended, by either app, and the
-//     window stays closed. 0.1.x wrote its marker in its own folder, this app's updater writes it in
-//     dataDir. Both are read and removed, so one left behind can't hide a later launch.
-//
-// Nothing else in legacyDir is read, and nothing but the marker is removed from it. A blank legacyDir
-// skips it.
-func adoptLegacyShellState(logger *slog.Logger, dataDir, legacyDir string, now time.Time) (startHidden bool) {
-	startHidden = update.ConsumeRelaunchHiddenMarker(dataDir, now)
-	if legacyDir == "" {
-		return startHidden
-	}
-	switch copied, err := update.AdoptLegacyPrefs(dataDir, legacyDir); {
-	case err != nil:
-		logger.Warn("dotarec: could not take over 0.1.x's preferences; launch at sign-in and auto-update start from their defaults", "err", err)
-	case copied:
-		logger.Info("dotarec: took over 0.1.x's launch-at-sign-in and auto-update preferences", "from", legacyDir)
-	}
-	if update.ConsumeRelaunchHiddenMarker(legacyDir, now) {
-		logger.Info("dotarec: 0.1.x installed this version unattended, staying in the tray")
-		startHidden = true
-	}
-	return startHidden
 }
 
 // statusReading picks out what the shell reads of the recorder: the background toasts and the gates
@@ -254,8 +203,7 @@ func recorderOptions(logger *slog.Logger) (core.Options, error) {
 		OBSSource:       appinfo.BundledOBSDir(),
 		OBSVersion:      appinfo.OBSVersion,
 		FFmpegPath:      appinfo.FFmpegPath(),
-		GSIPort:         appinfo.GSIPort,
-		SteamRegistry:   setup.WindowsRegistry{},
+		SteamRegistry:   game.WindowsRegistry{},
 		ProgramFilesX86: os.Getenv("ProgramFiles(x86)"),
 		DryRun:          slices.Contains(os.Args[1:], shell.DryRunFlag),
 		BridgeOrigins:   bridge.DefaultOrigins,
@@ -296,16 +244,16 @@ func (l *loopbackServers) serve(name string, listener net.Listener, handler http
 	l.servers = append(l.servers, server)
 	go func() {
 		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-			l.log.Error("dotarec: server stopped", "server", name, "err", err)
+			l.log.Error("ravenrec: server stopped", "server", name, "err", err)
 		}
 	}()
-	l.log.Info("dotarec: listening", "server", name, "address", listener.Addr().String())
+	l.log.Info("ravenrec: listening", "server", name, "address", listener.Addr().String())
 }
 
 func (l *loopbackServers) shutdown() {
 	for _, listener := range l.held {
 		if err := listener.Close(); err != nil {
-			l.log.Warn("dotarec: closing a port that was never served", "err", err)
+			l.log.Warn("ravenrec: closing a port that was never served", "err", err)
 		}
 	}
 	l.held = nil
@@ -313,7 +261,7 @@ func (l *loopbackServers) shutdown() {
 	defer cancel()
 	for _, server := range l.servers {
 		if err := server.Shutdown(ctx); err != nil {
-			l.log.Warn("dotarec: server shutdown", "err", err)
+			l.log.Warn("ravenrec: server shutdown", "err", err)
 		}
 	}
 }

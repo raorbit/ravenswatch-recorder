@@ -15,15 +15,15 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const (
 	// linkWindowGraceMS is the slack on a session's bounds when linking its file by modification time.
 	linkWindowGraceMS = 5 * 60_000
 
-	// quiescenceMS guards orphan adoption. Recovery runs alongside GSI ingest and the OBS loop, so a
+	// quiescenceMS guards orphan adoption. Recovery runs alongside the game being followed and the OBS loop, so a
 	// recording can arm mid-scan, and OBS reveals the path only at stop, which makes that live file
 	// look unreferenced. A file being written has a fresh modification time and a real orphan doesn't.
 	quiescenceMS = 2 * 60_000
@@ -76,7 +76,7 @@ type Recovery struct {
 	log      *slog.Logger
 	dataDir  string
 
-	// bootWallMs is taken before GSI ingest or OBS can arm a recording. A file last modified at or
+	// bootWallMs is taken before the game being followed or OBS can arm a recording. A file last modified at or
 	// after it was written by this boot, so it can't belong to a pre-crash journal row.
 	bootWallMs int64
 
@@ -99,7 +99,7 @@ type Recovery struct {
 	adoptedHeldBefore atomic.Int64
 }
 
-// NewRecovery returns a Recovery. Build it before the GSI listener opens.
+// NewRecovery returns a Recovery. Build it before the game is followed.
 func NewRecovery(opts RecoveryOptions) *Recovery {
 	r := &Recovery{
 		store:      opts.Store,
@@ -114,7 +114,7 @@ func NewRecovery(opts RecoveryOptions) *Recovery {
 	return r
 }
 
-// RecoverJournal finalizes what a previous run left unfinished. Call it before the GSI listener opens,
+// RecoverJournal finalizes what a previous run left unfinished. Call it before the game is followed,
 // and before ReconcileFolders so a session claims its own file first: a row can't be told apart from
 // the one a live recording just opened, so this must never overlap a recording.
 func (r *Recovery) RecoverJournal(ctx context.Context) {
@@ -183,16 +183,14 @@ func (r *Recovery) recover(ctx context.Context, session store.Session) error {
 	updatedAt := session.UpdatedAt
 	started := session.RecordStartedWallMs
 	return r.store.InTx(ctx, func(tx *store.Tx) error {
-		// Its own row even when the Dota match already has one: finalize deletes a journal in the same
+		// Its own row even when the run already has one: finalize deletes a journal in the same
 		// transaction as its insert, so a stranded one always holds footage no other row does.
 		matchID, err := tx.InsertMatch(ctx, store.NewMatch{
-			DotaMatchID:         session.DotaMatchID,
+			RunID:               session.RunID,
 			RecordKind:          "match",
 			EnrichmentState:     "pending",
-			Hero:                session.Hero,
-			Kills:               session.Kills,
-			Deaths:              session.Deaths,
-			Assists:             session.Assists,
+			Level:               session.Level,
+			Chapter:             session.Chapter,
 			DurationS:           &durationS,
 			PlayedAt:            &updatedAt,
 			VideoPath:           videoPath,
@@ -716,7 +714,7 @@ func (r *Recovery) importOrphanVod(ctx context.Context, path string, floor adopt
 		}
 		id, err = tx.InsertMatch(ctx, store.NewMatch{
 			RecordKind:      "match",
-			EnrichmentState: "gsi_only",
+			EnrichmentState: "adopted",
 			PlayedAt:        &playedAt,
 			VideoPath:       path,
 			FileSizeBytes:   &size,

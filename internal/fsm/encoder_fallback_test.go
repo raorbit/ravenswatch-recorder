@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
 )
 
 // A hardware encoder OBS offers but can't open: OBS accepts every StartRecord and never starts the
@@ -85,8 +85,8 @@ func (f *fallbackFixture) relaunchOBS() {
 	f.obs.epoch++
 }
 
-func (f *fallbackFixture) playingMatch(matchID int64) gsi.Frame {
-	return frame().state(inProgress).activity("playing").matchID(matchID).mono(f.nanos.Load()).build()
+func (f *fallbackFixture) playingMatch(matchID int64) game.Frame {
+	return frame().runID(matchID).mono(f.nanos.Load()).build()
 }
 
 func (f *fallbackFixture) wantAsked(want ...string) {

@@ -16,7 +16,7 @@ func TestTheScenePreviewIsTheDataURIOBSReturns(t *testing.T) {
 	if got != "data:image/jpeg;base64,AAAA" {
 		t.Fatalf("preview = %q", got)
 	}
-	if !f.client.called("GetSourceScreenshot:Dota:jpg:480x270") {
+	if !f.client.called("GetSourceScreenshot:Ravenswatch:jpg:480x270") {
 		t.Fatalf("calls = %v", f.client.order())
 	}
 }
@@ -66,7 +66,7 @@ func TestAudioInputsReadsTheRightPropertyOfAHiddenProbe(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("options = %+v", got)
 			}
-			if !f.client.called("CreateHiddenInput:Dota:"+tc.obsKind) || !f.client.called("GetInputPropertyItems:"+tc.property) {
+			if !f.client.called("CreateHiddenInput:Ravenswatch:"+tc.obsKind) || !f.client.called("GetInputPropertyItems:"+tc.property) {
 				t.Fatalf("calls = %v", f.client.order())
 			}
 		})

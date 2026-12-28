@@ -6,13 +6,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
 )
 
 const (
-	// silenceThresholdMS is how long without an authorized frame, while recording, means the feed is
-	// gone for good. It's much longer than the UI's 5 s dot because cutting a recording has to
-	// tolerate brief drops: reconnects, abandons, a hitch.
+	// silenceThresholdMS is how long the game may go unseen, while recording, before the recording is
+	// cut without it. The game closing is normally seen within seconds, so this only catches a reader
+	// that got stuck. It tolerates a hitch.
 	silenceThresholdMS = 30_000
 
 	watchdogTickEvery    = 5 * time.Second
@@ -28,13 +28,11 @@ type watched interface {
 	RetryOrphanedStop()
 }
 
-// Watchdog force-finalizes a recording whose GSI feed went silent. Without it a Dota crash would never
-// deliver the POST_GAME that cuts the recording, so OBS would record forever and write no row. It
-// reads the authorized-frame clock rather than the UI's, so bad POSTs can't keep a dead recording
-// going. Each tick also heals a recording OBS stopped writing and lets idle audio go.
+// Watchdog force-finalizes a recording whose game is no longer being followed, or OBS would record
+// forever and write no row. Each tick also heals a recording OBS stopped writing and lets idle audio go.
 type Watchdog struct {
 	machine   watched
-	heartbeat *gsi.Heartbeat
+	heartbeat *game.Heartbeat
 	log       *slog.Logger
 
 	tickEvery        time.Duration
@@ -42,7 +40,7 @@ type Watchdog struct {
 }
 
 // NewWatchdog returns a Watchdog over the machine and the heartbeat.
-func NewWatchdog(machine watched, heartbeat *gsi.Heartbeat, logger *slog.Logger) *Watchdog {
+func NewWatchdog(machine watched, heartbeat *game.Heartbeat, logger *slog.Logger) *Watchdog {
 	return &Watchdog{
 		machine:          machine,
 		heartbeat:        heartbeat,
@@ -60,8 +58,8 @@ func (w *Watchdog) Tick() {
 	if w.machine.State() != StateRecording {
 		return
 	}
-	if ago := w.heartbeat.LastAuthorizedFrameAgoMillis(); ago >= silenceThresholdMS {
-		w.log.Warn("fsm: GSI went silent while recording, force-finalizing", "ms", ago)
+	if ago := w.heartbeat.LastFrameAgoMillis(); ago >= silenceThresholdMS {
+		w.log.Warn("fsm: the game went silent while recording, force-finalizing", "ms", ago)
 		w.machine.ForceFinalize()
 	}
 }

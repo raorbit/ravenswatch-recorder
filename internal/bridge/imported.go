@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // A library imported from another app comes with read-only folders: that app still owns the files,

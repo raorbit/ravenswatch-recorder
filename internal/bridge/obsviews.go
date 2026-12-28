@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/raorbit/dota-recorder-go/internal/obs"
+	"github.com/raorbit/ravenswatch-recorder/internal/obs"
 )
 
 // scenePreview is GET /obs/preview. DataURI is a ready-to-use data:image/jpeg URI, or null when OBS

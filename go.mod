@@ -1,4 +1,4 @@
-module github.com/raorbit/dota-recorder-go
+module github.com/raorbit/ravenswatch-recorder
 
 go 1.26.0
 

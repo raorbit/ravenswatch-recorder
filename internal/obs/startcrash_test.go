@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
 )
 
 // Some drivers crash OBS when it opens the encoder, which it does as it starts the output. The start

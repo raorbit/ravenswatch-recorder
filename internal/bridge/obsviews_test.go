@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/obs"
+	"github.com/raorbit/ravenswatch-recorder/internal/obs"
 )
 
 func TestTheScenePreviewIsTheFrameOBSGave(t *testing.T) {

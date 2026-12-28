@@ -173,7 +173,7 @@ func TestAPanicEndsTheAppCleanlyUnlessACallFromTheWindowPanicked(t *testing.T) {
 }
 
 func TestTheStackSaysWhoCalled(t *testing.T) {
-	if !probeCaller("github.com/raorbit/dota-recorder-go/internal/shell.TestTheStackSaysWhoCalled") {
+	if !probeCaller("github.com/raorbit/ravenswatch-recorder/internal/shell.TestTheStackSaysWhoCalled") {
 		t.Error("the test that called through the probe wasn't found on the stack")
 	}
 	if probeCaller(webView2ExitFrame) {

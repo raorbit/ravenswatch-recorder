@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
 )
 
 // syncBuffer is a log sink a test can read while goroutines write to it.

@@ -4,12 +4,12 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/raorbit/dota-recorder-go/internal/appinfo"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/update"
+	"github.com/raorbit/ravenswatch-recorder/internal/appinfo"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/update"
 )
 
-// Host is the Go side of window.dotarec (frontend/src/api/wails-bridge.ts); Wails exposes its
+// Host is the Go side of window.ravenrec (frontend/src/api/wails-bridge.ts); Wails exposes its
 // exported methods to the renderer. They are the things a page can't do for itself: read this
 // launch's secret, open a native dialog, touch the registry, start an installer.
 type Host struct {
@@ -19,7 +19,7 @@ type Host struct {
 }
 
 // BridgeToken returns this launch's bridge secret. The renderer asks once per page load, so the log
-// line doubles as proof that a window's JavaScript really ran. scripts/spike-gate.ps1 counts it.
+// line doubles as proof that a window's JavaScript really ran.
 func (h *Host) BridgeToken() string {
 	h.log.Info("shell: renderer loaded")
 	return h.token

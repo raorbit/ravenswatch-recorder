@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
 )
 
 type fakeMachine struct {
@@ -27,7 +27,7 @@ type demandFixture struct {
 	demand  *Demand
 	health  *Health
 	machine *fakeMachine
-	beat    *gsi.Heartbeat
+	beat    *game.Heartbeat
 	running atomic.Bool
 	scans   atomic.Int64
 	nanos   atomic.Int64
@@ -37,7 +37,7 @@ func newDemandFixture() *demandFixture {
 	f := &demandFixture{health: &Health{}, machine: &fakeMachine{}}
 	f.nanos.Store(int64(1_000_000 * time.Millisecond))
 	clk := clock.New(f.nanos.Load, func() int64 { return 1 })
-	f.beat = gsi.NewHeartbeat(clk)
+	f.beat = game.NewHeartbeat(clk)
 	f.demand = newDemand(f.beat, f.health, f.machine, func() bool {
 		f.scans.Add(1)
 		return f.running.Load()
@@ -76,9 +76,9 @@ func TestTheProcessScanIsCachedBetweenPolls(t *testing.T) {
 	}
 }
 
-func TestWantedWhileARecentAuthorizedFrameSaysDotaIsUp(t *testing.T) {
+func TestWantedWhileARecentFrameSaysDotaIsUp(t *testing.T) {
 	f := newDemandFixture()
-	f.beat.MarkAuthorized()
+	f.beat.Mark()
 
 	if !f.demand.IsWanted() {
 		t.Fatal("expected wanted")
@@ -87,8 +87,8 @@ func TestWantedWhileARecentAuthorizedFrameSaysDotaIsUp(t *testing.T) {
 
 func TestAnOldFrameDoesNotKeepOBSUp(t *testing.T) {
 	f := newDemandFixture()
-	f.beat.MarkAuthorized()
-	f.nanos.Add(int64(gsiRecentMS+1_000) * int64(time.Millisecond))
+	f.beat.Mark()
+	f.nanos.Add(int64(gameRecentMS+1_000) * int64(time.Millisecond))
 
 	if f.demand.IsWanted() {
 		t.Fatal("expected not wanted")
@@ -160,7 +160,7 @@ func (b *lockedBuffer) warningsContaining(text string) int {
 	return n
 }
 
-const testOBSExe = `C:\Users\me\AppData\Local\dota-recorder\obs\bin\64bit\obs64.exe`
+const testOBSExe = `C:\Users\me\AppData\Local\ravenswatch-recorder\obs\bin\64bit\obs64.exe`
 
 type healerFixture struct {
 	healer  *Healer

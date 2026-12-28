@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/raorbit/dota-recorder-go/internal/clip"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clip"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // ClipCutter queues a clip of a match's recording and returns the new clip's id. A refusal the user

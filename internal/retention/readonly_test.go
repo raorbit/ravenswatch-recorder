@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 // readOnlyLibrary adds a read-only folder beside the video folder, as an import from 0.1.x does.

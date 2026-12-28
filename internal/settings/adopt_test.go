@@ -13,9 +13,9 @@ import (
 // in them have to be deletable and inside the budgets again.
 func TestAdoptingClearsTheReadOnlyFoldersAndAddsNoRoot(t *testing.T) {
 	s := defaults()
-	s.VideoDir = `D:\Dota2Rec`
+	s.VideoDir = `D:\RavenswatchRec`
 	s.StorageLocations = []StorageLocation{{ID: "hdd", Path: `E:\Archive`, CapGB: 500}}
-	s.PreviousVideoDirs = []string{`C:\Users\me\Videos\Dota2Rec`}
+	s.PreviousVideoDirs = []string{`C:\Users\me\Videos\RavenswatchRec`}
 	s.ReadOnlyDirs = []string{`d:\dota2rec\`, `E:\Archive\older`, `F:\Elsewhere`, "  "}
 
 	adopted := AdoptReadOnlyDirs(&s)
@@ -26,7 +26,7 @@ func TestAdoptingClearsTheReadOnlyFoldersAndAddsNoRoot(t *testing.T) {
 	if s.ReadOnlyDirs != nil {
 		t.Errorf("readOnlyDirs = %q, want none", s.ReadOnlyDirs)
 	}
-	for _, path := range []string{`D:\Dota2Rec\a.mp4`, `E:\Archive\older\b.mp4`} {
+	for _, path := range []string{`D:\RavenswatchRec\a.mp4`, `E:\Archive\older\b.mp4`} {
 		if s.IsReadOnly(path) || !IsUnder(path, s.Roots()) {
 			t.Errorf("%s is not the app's own again", path)
 		}
@@ -36,17 +36,17 @@ func TestAdoptingClearsTheReadOnlyFoldersAndAddsNoRoot(t *testing.T) {
 	if IsUnder(`F:\Elsewhere\c.mp4`, s.Roots()) {
 		t.Error(`F:\Elsewhere became a folder the app sweeps`)
 	}
-	if want := []string{`C:\Users\me\Videos\Dota2Rec`}; !slices.Equal(s.PreviousVideoDirs, want) {
+	if want := []string{`C:\Users\me\Videos\RavenswatchRec`}; !slices.Equal(s.PreviousVideoDirs, want) {
 		t.Errorf("previousVideoDirs = %q, want them as they were, %q", s.PreviousVideoDirs, want)
 	}
-	if s.VideoDir != `D:\Dota2Rec` || len(s.StorageLocations) != 1 {
+	if s.VideoDir != `D:\RavenswatchRec` || len(s.StorageLocations) != 1 {
 		t.Errorf("the video folder or the archive drives changed: %q, %v", s.VideoDir, s.StorageLocations)
 	}
 }
 
 func TestAdoptingWithNoReadOnlyFoldersChangesNothing(t *testing.T) {
 	s := defaults()
-	s.VideoDir = `D:\Dota2Rec`
+	s.VideoDir = `D:\RavenswatchRec`
 	s.PreviousVideoDirs = []string{`C:\Old`}
 
 	if adopted := AdoptReadOnlyDirs(&s); adopted != nil {

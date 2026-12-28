@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 func source(id, kind, target string) settings.AudioSource {
@@ -53,7 +53,7 @@ func TestSceneMembershipDistinguishesATimeoutFromNotInScene(t *testing.T) {
 func TestGameCaptureSettingsLockCaptureToTheDotaWindow(t *testing.T) {
 	got := gameCaptureSettings()
 
-	if got["capture_mode"] != "window" || got["window"] != "Dota 2:SDL_app:dota2.exe" || got["priority"] != 2 {
+	if got["capture_mode"] != "window" || got["window"] != "Ravenswatch:OEngineWndClass:Ravenswatch.exe" || got["priority"] != 2 {
 		t.Fatalf("settings = %v", got)
 	}
 }
@@ -73,7 +73,7 @@ func TestKindMappingCoversTheThreeWasapiKinds(t *testing.T) {
 }
 
 func TestOwnedInputNameIsThePrefixPlusTheID(t *testing.T) {
-	if got := ownedInputName(source("abc-123", "output", "default")); got != "dotarec:abc-123" {
+	if got := ownedInputName(source("abc-123", "output", "default")); got != "ravenrec:abc-123" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -116,20 +116,20 @@ func TestBuildSettingsForAnApplicationCarriesTheWindowAndExePriority(t *testing.
 
 func TestInputsToRemoveDropsOwnedInputsNotDesired(t *testing.T) {
 	desired := []settings.AudioSource{source("keep", "output", "default"), source("also", "input", "")}
-	existing := map[string]string{"dotarec:keep": "", "dotarec:also": "", "dotarec:orphan": ""}
+	existing := map[string]string{"ravenrec:keep": "", "ravenrec:also": "", "ravenrec:orphan": ""}
 
-	if got := inputsToRemove(desired, existing); len(got) != 1 || got[0] != "dotarec:orphan" {
+	if got := inputsToRemove(desired, existing); len(got) != 1 || got[0] != "ravenrec:orphan" {
 		t.Fatalf("got %v", got)
 	}
-	if got := inputsToRemove(nil, map[string]string{"dotarec:a": "", "dotarec:b": ""}); len(got) != 2 {
+	if got := inputsToRemove(nil, map[string]string{"ravenrec:a": "", "ravenrec:b": ""}); len(got) != 2 {
 		t.Fatalf("got %v", got)
 	}
 }
 
 func TestOwnedInputKindsKeepsOnlyPrefixedNames(t *testing.T) {
-	got := ownedInputKinds([]inputInfo{{Name: "dotarec:a", Kind: "k"}, {Name: "Game Capture"}, {Name: "dotarec:b"}, {}})
+	got := ownedInputKinds([]inputInfo{{Name: "ravenrec:a", Kind: "k"}, {Name: "Game Capture"}, {Name: "ravenrec:b"}, {}})
 
-	if len(got) != 2 || got["dotarec:a"] != "k" {
+	if len(got) != 2 || got["ravenrec:a"] != "k" {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -138,8 +138,8 @@ func TestForeignAudioInputsPicksTheBuiltinGlobalsButNotOurOwn(t *testing.T) {
 	got := foreignAudioInputs([]inputInfo{
 		{"Desktop Audio", kindOutput},
 		{"Mic/Aux", kindInput},
-		{"dotarec:builtin-desktop", kindOutput},
-		{"dotarec:abc", kindApplication},
+		{"ravenrec:builtin-desktop", kindOutput},
+		{"ravenrec:abc", kindApplication},
 		{probePrefix + "xyz", kindInput},
 		{gameCaptureInput, gameCaptureKind},
 		{"no-kind", ""},
@@ -156,7 +156,7 @@ func TestProbeInputsToRemovePicksOnlyProbes(t *testing.T) {
 		{probePrefix + "1", kindInput},
 		{probePrefix + "2", kindOutput},
 		{"Desktop Audio", kindOutput},
-		{"dotarec:abc", kindApplication},
+		{"ravenrec:abc", kindApplication},
 		{gameCaptureInput, gameCaptureKind},
 		{},
 	})
@@ -188,11 +188,11 @@ func TestReconcileMutesForeignGlobalsAndSweepsStaleProbes(t *testing.T) {
 func TestReconcileDetachedRemovesOwnedInputsAndCreatesNone(t *testing.T) {
 	configurer := newConfigurer(t, source("game", "output", "default"))
 	c := newFakeClient()
-	c.inputs = []inputInfo{{"dotarec:game", kindOutput}, {"Desktop Audio", kindOutput}}
+	c.inputs = []inputInfo{{"ravenrec:game", kindOutput}, {"Desktop Audio", kindOutput}}
 
 	configurer.ReconcileAudioInputs(c, false)
 
-	if !c.called("RemoveInput:dotarec:game") {
+	if !c.called("RemoveInput:ravenrec:game") {
 		t.Errorf("calls = %v", c.order())
 	}
 	if c.count("CreateInput") != 0 {
@@ -209,13 +209,13 @@ func TestReconcileAttachedCreatesTheConfiguredInputs(t *testing.T) {
 
 	configurer.ReconcileAudioInputs(c, true)
 
-	if !c.called("CreateInput:" + SceneName + ":dotarec:game:" + kindOutput) {
+	if !c.called("CreateInput:" + SceneName + ":ravenrec:game:" + kindOutput) {
 		t.Errorf("calls = %v", c.order())
 	}
 	if c.count("RemoveInput") != 0 {
 		t.Errorf("calls = %v", c.order())
 	}
-	if !c.called("SetInputVolume:dotarec:game") || !c.called("SetInputMute:dotarec:game:false") {
+	if !c.called("SetInputVolume:ravenrec:game") || !c.called("SetInputMute:ravenrec:game:false") {
 		t.Errorf("calls = %v", c.order())
 	}
 }
@@ -223,11 +223,11 @@ func TestReconcileAttachedCreatesTheConfiguredInputs(t *testing.T) {
 func TestReconcileRecreatesAnInputWhoseKindChanged(t *testing.T) {
 	configurer := newConfigurer(t, source("game", "output", "default"))
 	c := newFakeClient()
-	c.inputs = []inputInfo{{"dotarec:game", kindApplication}}
+	c.inputs = []inputInfo{{"ravenrec:game", kindApplication}}
 
 	configurer.ReconcileAudioInputs(c, true)
 
-	if !c.called("RemoveInput:dotarec:game") || c.count("CreateInput") != 1 {
+	if !c.called("RemoveInput:ravenrec:game") || c.count("CreateInput") != 1 {
 		t.Errorf("calls = %v", c.order())
 	}
 }
@@ -235,11 +235,11 @@ func TestReconcileRecreatesAnInputWhoseKindChanged(t *testing.T) {
 func TestReconcileOverlaysAnExistingInput(t *testing.T) {
 	configurer := newConfigurer(t, source("game", "output", "default"))
 	c := newFakeClient()
-	c.inputs = []inputInfo{{"dotarec:game", kindOutput}}
+	c.inputs = []inputInfo{{"ravenrec:game", kindOutput}}
 
 	configurer.ReconcileAudioInputs(c, true)
 
-	if c.count("CreateInput") != 0 || !c.called("SetInputSettings:dotarec:game") {
+	if c.count("CreateInput") != 0 || !c.called("SetInputSettings:ravenrec:game") {
 		t.Errorf("calls = %v", c.order())
 	}
 }
@@ -247,11 +247,11 @@ func TestReconcileOverlaysAnExistingInput(t *testing.T) {
 func TestReconcileRemovesAnInputWhoseSourceLostItsTarget(t *testing.T) {
 	configurer := newConfigurer(t, source("game", "application", ""))
 	c := newFakeClient()
-	c.inputs = []inputInfo{{"dotarec:game", kindApplication}}
+	c.inputs = []inputInfo{{"ravenrec:game", kindApplication}}
 
 	configurer.ReconcileAudioInputs(c, true)
 
-	if !c.called("RemoveInput:dotarec:game") || c.count("CreateInput") != 0 {
+	if !c.called("RemoveInput:ravenrec:game") || c.count("CreateInput") != 0 {
 		t.Errorf("calls = %v", c.order())
 	}
 }
@@ -286,7 +286,7 @@ func TestReconcileReportsWhatLeavesACaptureMissing(t *testing.T) {
 
 	c = newFakeClient()
 	c.removeErr = errTimeout
-	c.inputs = []inputInfo{{"dotarec:old", kindOutput}}
+	c.inputs = []inputInfo{{"ravenrec:old", kindOutput}}
 	if err := newConfigurer(t, game).ReconcileAudioInputs(c, true); err != nil {
 		t.Errorf("a stale input left behind doesn't stop the capture: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestFitFailureOnlyWarns(t *testing.T) {
 	}
 }
 
-const shotPrefix = "dotarec-test-shot-"
+const shotPrefix = "ravenrec-test-shot-"
 
 func answerShot(c *fakeClient, err error, bytes []byte) {
 	c.shotErr = err

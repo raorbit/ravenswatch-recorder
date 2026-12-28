@@ -1,16 +1,16 @@
 {
   "fixed": {
-    "file_version": "0.2.5",
-    "product_version": "0.2.5"
+    "file_version": "0.1.0",
+    "product_version": "0.1.0"
   },
   "info": {
     "0409": {
-      "FileVersion": "0.2.5",
-      "ProductVersion": "0.2.5",
+      "FileVersion": "0.1.0",
+      "ProductVersion": "0.1.0",
       "CompanyName": "raorbit",
-      "FileDescription": "Dota 2 Recorder",
+      "FileDescription": "Ravenswatch Recorder",
       "LegalCopyright": "Copyright 2026 raorbit",
-      "ProductName": "Dota 2 Recorder",
+      "ProductName": "Ravenswatch Recorder",
       "Comments": ""
     }
   }

@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // These run boot recovery over what an interrupted move leaves, so the archiver's names and order
@@ -129,12 +129,12 @@ func heldBy(recovery *fsm.Recovery) func(*SweeperOptions) {
 }
 
 // insertAdopted is a row a 0.1.x from before the adoption floors adopted for path by its name alone:
-// gsi_only and unstarred, played at playedAt.
+// adopted and unstarred, played at playedAt.
 func (f *fixture) insertAdopted(path string, size, playedAt int64) int64 {
 	f.t.Helper()
 	id, err := f.db.InsertMatch(ctx, store.NewMatch{
 		RecordKind:      "match",
-		EnrichmentState: "gsi_only",
+		EnrichmentState: "adopted",
 		PlayedAt:        &playedAt,
 		VideoPath:       path,
 		FileSizeBytes:   &size,

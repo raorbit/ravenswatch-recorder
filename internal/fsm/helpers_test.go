@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 var ctx = context.Background()
@@ -224,30 +224,6 @@ type publishedEvent struct {
 	payload map[string]any
 }
 
-type autoClipCall struct {
-	matchRowID     int64
-	kills          []float64
-	durationClampS float64
-}
-
-// fakeAutoClipper records what the machine offered for clipping.
-type fakeAutoClipper struct {
-	mu    sync.Mutex
-	calls []autoClipCall
-}
-
-func (c *fakeAutoClipper) AutoClipRampages(_ context.Context, matchRowID int64, kills []float64, durationClampS float64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.calls = append(c.calls, autoClipCall{matchRowID, kills, durationClampS})
-}
-
-func (c *fakeAutoClipper) recorded() []autoClipCall {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]autoClipCall(nil), c.calls...)
-}
-
 type fakePublisher struct {
 	mu     sync.Mutex
 	events []publishedEvent
@@ -305,7 +281,6 @@ type fixture struct {
 	settings  *settings.Store
 	events    *fakePublisher
 	restarter *fakeRestarter
-	clipper   *fakeAutoClipper
 	nanos     atomic.Int64
 	logs      *syncBuffer
 	machine   *Machine
@@ -356,7 +331,6 @@ func newFixture(t *testing.T) *fixture {
 		settings:  userSettings,
 		events:    &fakePublisher{},
 		restarter: &fakeRestarter{succeeds: true},
-		clipper:   &fakeAutoClipper{},
 		logs:      &syncBuffer{},
 	}
 	f.nanos.Store(anchorNanos)
@@ -370,22 +344,14 @@ func (f *fixture) newMachine(clk clock.Source) *Machine {
 		Thumbs:    f.thumbs,
 		Store:     f.store,
 		Settings:  f.settings,
-		Publisher:   f.events,
-		Clock:       clk,
-		Restarter:   f.restarter,
-		AutoClipper: f.clipper,
-		Logger:      slog.New(slog.NewTextHandler(f.logs, nil)),
+		Publisher: f.events,
+		Clock:     clk,
+		Restarter: f.restarter,
+		Logger:    slog.New(slog.NewTextHandler(f.logs, nil)),
 	})
 }
 
 func (f *fixture) advanceSeconds(s int64) { f.nanos.Add(s * 1_000_000_000) }
-
-func (f *fixture) enableDemoRecording() {
-	f.t.Helper()
-	if err := f.settings.Update(func(s *settings.Settings) { s.RecordDemoMatches = true }); err != nil {
-		f.t.Fatal(err)
-	}
-}
 
 func (f *fixture) matches() []store.Match {
 	f.t.Helper()

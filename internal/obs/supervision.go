@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
 )
 
 const (
@@ -19,7 +19,7 @@ const (
 
 	maxOBSRestarts = 2
 
-	// obsIdleStop is how long OBS must go unwanted before it's stopped: long enough that a quick Dota
+	// obsIdleStop is how long OBS must go unwanted before it's stopped: long enough that a quick game
 	// restart or re-queue doesn't bounce it, since a cold start costs several seconds.
 	obsIdleStop = 90 * time.Second
 

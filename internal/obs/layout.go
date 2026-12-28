@@ -4,8 +4,8 @@ import "path/filepath"
 
 // ProfileName and CollectionName are what the launch flags select by.
 const (
-	ProfileName    = "DotaRecorder"
-	CollectionName = "DotaRecorder"
+	ProfileName    = "RavenswatchRecorder"
+	CollectionName = "RavenswatchRecorder"
 )
 
 // Layout is the on-disk layout of the writable portable OBS. In portable mode OBS keeps everything
@@ -32,7 +32,7 @@ func (l Layout) OBS64() string { return filepath.Join(l.BinDir(), "obs64.exe") }
 func (l Layout) PortableMarker() string { return filepath.Join(l.root, "portable_mode.txt") }
 
 // VersionStamp records the bundled version, and drives a re-copy on a version bump.
-func (l Layout) VersionStamp() string { return filepath.Join(l.root, ".dotarec-obs-version") }
+func (l Layout) VersionStamp() string { return filepath.Join(l.root, ".ravenrec-obs-version") }
 
 func (l Layout) studioConfig() string { return filepath.Join(l.root, "config", "obs-studio") }
 

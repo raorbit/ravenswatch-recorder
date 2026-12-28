@@ -1,8 +1,5 @@
-// Package appinfo is the app's identity: its name, the ports it claims and where it keeps its
-// files. Since step 4 of the cut-over these are 0.1.x's own, so an install that updates into this app
-// keeps its library, its settings and its Dota cfg where they are. It also means this app and 0.1.x
-// can no longer run side by side: they would open one database and want the same ports. The identity
-// the two could share a machine under ended with commit fcaf846 (docs/M5-soak-and-cutover.md).
+// Package appinfo is the app's identity: its name, the port it claims and where it keeps its files.
+// They are its own, so it runs beside the Dota recorder it was made from.
 package appinfo
 
 import (
@@ -17,51 +14,44 @@ import (
 const (
 	// ProductName is the name Windows shows for the app: the tray tooltip, the window title, the
 	// toast sender and the Add/Remove Programs entry.
-	ProductName = "Dota 2 Recorder"
+	ProductName = "Ravenswatch Recorder"
 
-	// UniqueID keys the single-instance lock. It is 0.1.x's appId.
-	UniqueID = "dev.dotarec.recorder"
+	// UniqueID keys the single-instance lock.
+	UniqueID = "dev.ravenrec.recorder"
 
-	// GSIPort is where Dota posts game state. It is 0.1.x's port, the one the cfg that 0.1.x left
-	// in Dota's folder names.
-	GSIPort = 3223
-
-	// BridgePort serves the REST and WebSocket API to the window. It is 0.1.x's port, and
+	// BridgePort serves the REST and WebSocket API to the window.
 	// frontend/src/api/client.ts, wails-bridge.ts and the CSP in frontend/index.html name it too.
-	BridgePort = 3224
+	BridgePort = 3244
 
 	// OBSVersion is the bundled OBS. tools/fetch-obs downloads this one, and the first-run copy stamps
 	// it, so bumping it re-copies OBS on the next launch.
 	OBSVersion = "32.1.2"
 
 	// BundledOBSEnv overrides where the read-only copy of OBS is found.
-	BundledOBSEnv = "DOTAREC_OBS_SOURCE"
+	BundledOBSEnv = "RAVENREC_OBS_SOURCE"
 
-	// FFmpegEnv overrides which ffmpeg cuts clips. 0.1.x read the same variable.
-	FFmpegEnv = "DOTAREC_FFMPEG_PATH"
+	// FFmpegEnv overrides which ffmpeg cuts clips.
+	FFmpegEnv = "RAVENREC_FFMPEG_PATH"
 
-	// ReleaseOwner and ReleaseRepo name the GitHub repository the app updates itself from. It is the
-	// name 0.1.x's updater reads too, and this repository takes it only at the hand-over (step 7 of
-	// the cut-over). Until then that name is the 0.1.x repository, whose releases are all older than
-	// this app, so an installed copy finds nothing newer there and reports that it is up to date.
+	// ReleaseOwner and ReleaseRepo name the GitHub repository the app would update itself from. It is
+	// private and has no releases yet, so no build does.
 	ReleaseOwner = "raorbit"
-	ReleaseRepo  = "dota-recorder"
+	ReleaseRepo  = "ravenswatch-recorder"
 
-	// uninstallerName is the file build/windows/installer.nsi writes beside the exe.
+	// uninstallerName is the file an installer would write beside the exe.
 	uninstallerName = "uninstall.exe"
 
-	dataDirName     = "dota-recorder"
-	databaseName    = "dota-recorder.sqlite"
-	videoFolderName = "Dota2Rec"
+	dataDirName     = "ravenswatch-recorder"
+	databaseName    = "ravenswatch-recorder.sqlite"
+	videoFolderName = "RavenswatchRec"
 )
 
 // Version is stamped at link time (see the Taskfile). A plain go build reports "dev".
 var Version = "dev"
 
 // IsInstalledBuild reports whether this is a copy the installer put on the machine, as opposed to a
-// build sitting in a source tree. Only an installed copy updates itself or registers itself to start
-// at sign-in: from a build folder, either would point Windows at that folder, and an update would
-// install over the real app from it. A release version alone doesn't tell them apart, because `task
+// build sitting in a source tree. Only an installed copy updates itself: from a build
+// folder, an update would install over the real app. A release version alone doesn't tell them apart, because `task
 // build` stamps one too, so the installer's own uninstaller beside the exe is the evidence.
 func IsInstalledBuild() bool {
 	exe, err := os.Executable()
@@ -70,6 +60,10 @@ func IsInstalledBuild() bool {
 	}
 	return isInstalled(Version, filepath.Dir(exe))
 }
+
+// IsReleaseBuild reports whether this is a finished build rather than a development or debugging one.
+// `task build` makes one, and there is no installer yet, so it is the one that starts at sign-in.
+func IsReleaseBuild() bool { return isInstalledVersion(Version) }
 
 func isInstalled(version, exeDir string) bool {
 	if !isInstalledVersion(version) {
@@ -83,26 +77,13 @@ func isInstalledVersion(version string) bool {
 	return version != "dev" && !strings.HasSuffix(version, "-dev") && !strings.HasSuffix(version, "-debug")
 }
 
-// DataDir returns %APPDATA%\dota-recorder, the folder 0.1.x keeps its library in.
+// DataDir returns %APPDATA%\ravenswatch-recorder.
 func DataDir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("locate the user config dir: %w", err)
 	}
 	return filepath.Join(base, dataDirName), nil
-}
-
-// LegacyUserDataDir returns %APPDATA%\@dota-recorder\app, the folder Electron gave 0.1.x for its own
-// state, named after its package, @dota-recorder/app. 0.1.x's core kept the library in DataDir, but
-// its Electron shell kept two files there that this app keeps in DataDir: app-prefs.json and the
-// relaunch-hidden marker. The first launch after an install has updated into this app reads both
-// from here (cmd/dotarec), and nothing else in it is touched.
-func LegacyUserDataDir() (string, error) {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("locate the user config dir: %w", err)
-	}
-	return filepath.Join(base, "@dota-recorder", "app"), nil
 }
 
 // LogDir returns the directory holding the app's log file.
@@ -120,14 +101,13 @@ func WebviewDataDir() (string, error) {
 	return underDataDir("webview2")
 }
 
-// DatabasePath returns the SQLite database file. It is 0.1.x's own, the same file in the same folder,
-// so an install that updates into this app opens its library in place.
+// DatabasePath returns the SQLite database file.
 func DatabasePath() (string, error) {
 	return underDataDir(databaseName)
 }
 
-// OBSDir returns the writable portable OBS, %LOCALAPPDATA%\dota-recorder\obs, which is also where
-// 0.1.x kept its copy. It's large and can be regenerated, so it doesn't belong in the roaming profile.
+// OBSDir returns the writable portable OBS, %LOCALAPPDATA%\ravenswatch-recorder\obs. It's
+// large and can be regenerated, so it doesn't belong in the roaming profile.
 func OBSDir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
@@ -136,10 +116,8 @@ func OBSDir() (string, error) {
 	return filepath.Join(base, dataDirName, "obs"), nil
 }
 
-// DefaultVideoDir returns where recordings go until the user picks somewhere else: Dota2Rec under
-// Videos, as in 0.1.x. The known-folder lookup follows a Videos folder the user has moved to another
-// drive, where 0.1.x always used the one under the user's profile. That only decides anything for a
-// settings.json that names no video folder, and 0.1.x writes its folder there on its first run.
+// DefaultVideoDir returns where recordings go until the user picks somewhere else: RavenswatchRec
+// under Videos. The known-folder lookup follows a Videos folder moved to another drive.
 func DefaultVideoDir() (string, error) {
 	videos, err := windows.KnownFolderPath(windows.FOLDERID_Videos, 0)
 	if err == nil {

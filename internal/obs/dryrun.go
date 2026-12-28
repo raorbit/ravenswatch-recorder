@@ -4,13 +4,13 @@ import (
 	"log/slog"
 	"sync/atomic"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
 )
 
 // DryRun stands in for OBS when the app only observes matches. It reports a recorder that is always
-// ready and records nothing, so GSI, the state machine and the journal all run for real while something
-// else records the match. Two Game Captures on one Dota conflict, which is why observing can't touch
+// ready and records nothing, so the log, the state machine and the journal all run for real while something
+// else records the match. Two Game Captures on one game conflict, which is why observing can't touch
 // OBS at all. Each match ends as a row with no video or thumbnail.
 type DryRun struct {
 	clock clock.Source

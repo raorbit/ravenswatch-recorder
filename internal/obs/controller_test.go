@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 // fakeClient is an in-memory OBS. Each call is logged with its time budget, and a test sets the fields
@@ -290,7 +290,7 @@ func audioSources(sources ...settings.AudioSource) func(*settings.Settings) {
 	return func(s *settings.Settings) { s.AudioSources = sources }
 }
 
-var dotaAudio = settings.AudioSource{ID: "a", Kind: "application", Target: "::dota2.exe", Label: "Dota", Volume: 100}
+var dotaAudio = settings.AudioSource{ID: "a", Kind: "application", Target: "::Ravenswatch.exe", Label: "Dota", Volume: 100}
 
 // newControllerFixture builds a Controller already connected to a fake.
 func newControllerFixture(t *testing.T, mutate func(*settings.Settings)) *controllerFixture {

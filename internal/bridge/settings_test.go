@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 // settingsBody is a PUT /settings body as the renderer sends it, keyed by the wire names.
@@ -71,8 +71,8 @@ func TestTheSettingsShowOnlyTheUserFacingFields(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{
-		"accountId", "audioSources", "autoClipOnRampage", "autoEncoderFallbackFrom", "clipPaddingSeconds",
-		"encoder", "format", "fps", "quality", "recordDemoMatches", "resolution", "retentionCapGb",
+		"audioSources", "autoEncoderFallbackFrom", "encoder", "format", "fps", "gameDir", "markerHotkey",
+		"quality", "resolution", "retentionCapGb",
 		"storageLocations", "videoDir",
 	}
 	if !slices.Equal(got, want) {
@@ -85,22 +85,16 @@ func TestASaveRoundTripsTheUserFacingFields(t *testing.T) {
 	clips := filepath.Join(t.TempDir(), "clips")
 
 	view := f.saveSettings(settingsBody{
-		"resolution": "1280x720", "encoder": "x264", "retentionCapGb": 80, "videoDir": clips, "accountId": 96828122,
+		"resolution": "1280x720", "encoder": "x264", "retentionCapGb": 80, "videoDir": clips, "markerHotkey": "Ctrl+F9",
 	})
 
 	if view.Resolution != "1280x720" || view.Encoder != "x264" || view.RetentionCapGB != 80 || view.VideoDir != clips {
 		t.Fatalf("response = %+v", view)
 	}
-	if view.AccountID == nil || *view.AccountID != 96828122 {
-		t.Fatalf("response account id = %v", view.AccountID)
-	}
 	// Persisted, not just echoed.
 	stored := f.config.Get()
-	if stored.Resolution != "1280x720" || stored.Encoder != "x264" || stored.RetentionCapGB != 80 || stored.VideoDir != clips {
+	if stored.Resolution != "1280x720" || stored.Encoder != "x264" || stored.RetentionCapGB != 80 || stored.VideoDir != clips || stored.MarkerHotkey != "Ctrl+F9" {
 		t.Fatalf("stored = %+v", stored)
-	}
-	if stored.AccountID == nil || *stored.AccountID != 96828122 {
-		t.Fatalf("stored account id = %v", stored.AccountID)
 	}
 	if reconciles, applies := f.obs.calls(); reconciles != 1 || applies != 1 {
 		t.Fatalf("OBS saw %d reconciles and %d profile writes, want one of each", reconciles, applies)
@@ -143,9 +137,10 @@ func TestABadSimpleFieldIsRefusedAndNothingIsSaved(t *testing.T) {
 		"fps":     {settingsBody{"fps": 144}, "fps"},
 		"quality": {settingsBody{"quality": "garbage"}, "quality"},
 		"format":  {settingsBody{"format": "avi"}, "format"},
-		// A pasted 64-bit SteamID would key the player's own events off someone else.
-		"steam id":        {settingsBody{"accountId": int64(76561198057093850)}, "account id"},
-		"zero account id": {settingsBody{"accountId": 0}, "account id"},
+		// Saved as it is, it would only fail once a run was being recorded.
+		"marker key": {settingsBody{"markerHotkey": "M"}, "marker key"},
+		// A folder without the game would record nothing and say nothing.
+		"game folder": {settingsBody{"gameDir": `C:\nowhere`}, "Ravenswatch.exe"},
 		// A cleared Max storage field arrives as 0, which would starve the sweeper.
 		"zero retention cap": {settingsBody{"retentionCapGb": 0}, "retention cap"},
 		// A huge cap typed to mean unlimited is past what 0.1.x can read, and in bytes it can wrap a
@@ -188,37 +183,14 @@ func TestASaveKeepsTheAppManagedOBSConnection(t *testing.T) {
 	f := newFixture(t)
 	f.config.Update(func(s *settings.Settings) {
 		s.OBSPassword = "abc1234567890def"
-		s.OBSPort = 4466
+		s.OBSPort = 4486
 	})
 
 	f.saveSettings(settingsBody{"resolution": "1280x720"})
 
 	stored := f.config.Get()
-	if stored.OBSPassword != "abc1234567890def" || stored.OBSPort != 4466 || stored.Resolution != "1280x720" {
+	if stored.OBSPassword != "abc1234567890def" || stored.OBSPort != 4486 || stored.Resolution != "1280x720" {
 		t.Fatalf("stored = %+v", stored)
-	}
-}
-
-func TestTheClearFlagRemovesTheAccountID(t *testing.T) {
-	f := newFixture(t)
-	f.config.Update(func(s *settings.Settings) { s.AccountID = ptr(int64(96828122)) })
-
-	// A blanked Account ID field sends the flag and no id.
-	view := f.saveSettings(settingsBody{"clearAccountId": true})
-
-	if view.AccountID != nil || f.config.Get().AccountID != nil {
-		t.Fatalf("account id survived: response %v, stored %v", view.AccountID, f.config.Get().AccountID)
-	}
-}
-
-func TestANullAccountIDLeavesItAlone(t *testing.T) {
-	f := newFixture(t)
-	f.config.Update(func(s *settings.Settings) { s.AccountID = ptr(int64(96828122)) })
-
-	f.saveSettings(settingsBody{"resolution": "1280x720", "accountId": nil})
-
-	if got := f.config.Get().AccountID; got == nil || *got != 96828122 {
-		t.Fatalf("account id = %v", got)
 	}
 }
 
@@ -231,7 +203,7 @@ func TestABadAudioSourceIsRefusedAndTheSeedSurvives(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			f.refuseSettings(settingsBody{"audioSources": []settings.AudioSource{source}})
-			// Still the fresh-install seed of Dota and the two built-in rows.
+			// Still the fresh-install seed of the game and the two built-in rows.
 			if got := len(f.config.Get().AudioSources); got != 3 {
 				t.Fatalf("audio sources = %d, want the 3 seeded", got)
 			}
@@ -239,7 +211,7 @@ func TestABadAudioSourceIsRefusedAndTheSeedSurvives(t *testing.T) {
 	}
 }
 
-func TestAFreshInstallSeedsDotaAudioAndTwoMutedBuiltInRows(t *testing.T) {
+func TestAFreshInstallSeedsGameAudioAndTwoMutedBuiltInRows(t *testing.T) {
 	// The game records out of the box, while neither the mic nor the desktop mix leaks in uninvited.
 	f := newFixture(t)
 	rec := f.get("/settings")
@@ -253,7 +225,7 @@ func TestAFreshInstallSeedsDotaAudioAndTwoMutedBuiltInRows(t *testing.T) {
 	if game < 0 {
 		t.Fatalf("no application source in %+v", sources)
 	}
-	if s := sources[game]; s.Target == nil || *s.Target != "::dota2.exe" || s.Volume != 100 || s.Muted {
+	if s := sources[game]; s.Target == nil || *s.Target != "::Ravenswatch.exe" || s.Volume != 100 || s.Muted {
 		t.Fatalf("game source = %+v", s)
 	}
 	for _, id := range []string{settings.BuiltinMicrophoneID, settings.BuiltinDesktopID} {
@@ -470,72 +442,6 @@ func TestAVideoFolderOnlySaveApartFromTheStoredArchivesIsAccepted(t *testing.T) 
 
 	if view.VideoDir != newClips || len(f.config.Get().StorageLocations) != 1 {
 		t.Fatalf("video dir = %q, locations = %+v", view.VideoDir, f.config.Get().StorageLocations)
-	}
-}
-
-func TestASaveRoundTripsTheClipFields(t *testing.T) {
-	f := newFixture(t)
-	view := f.saveSettings(settingsBody{"autoClipOnRampage": true, "clipPaddingSeconds": 12})
-	if !view.AutoClipOnRampage || view.ClipPaddingSeconds != 12 {
-		t.Fatalf("response = %+v", view)
-	}
-	if stored := f.config.Get(); !stored.AutoClipOnRampage || stored.ClipPaddingSeconds != 12 {
-		t.Fatalf("stored = %+v", stored)
-	}
-
-	view = f.saveSettings(settingsBody{"autoClipOnRampage": false, "clipPaddingSeconds": 45})
-	if view.AutoClipOnRampage || view.ClipPaddingSeconds != 45 {
-		t.Fatalf("response = %+v", view)
-	}
-	if stored := f.config.Get(); stored.AutoClipOnRampage || stored.ClipPaddingSeconds != 45 {
-		t.Fatalf("stored = %+v", stored)
-	}
-}
-
-func TestASaveRoundTripsRecordDemoMatches(t *testing.T) {
-	f := newFixture(t)
-	// Off on a fresh install: Hero Demo sessions are skipped until opted in.
-	rec := f.get("/settings")
-	wantStatus(t, rec, http.StatusOK)
-	if decode[settingsView](t, rec).RecordDemoMatches {
-		t.Fatal("a fresh install records demo matches")
-	}
-
-	if view := f.saveSettings(settingsBody{"recordDemoMatches": true}); !view.RecordDemoMatches {
-		t.Fatal("response did not turn it on")
-	}
-	if !f.config.Get().RecordDemoMatches {
-		t.Fatal("not stored")
-	}
-
-	f.saveSettings(settingsBody{"resolution": "1280x720"})
-	if !f.config.Get().RecordDemoMatches {
-		t.Fatal("a save without the field turned it off")
-	}
-
-	if view := f.saveSettings(settingsBody{"recordDemoMatches": false}); view.RecordDemoMatches {
-		t.Fatal("response did not turn it off")
-	}
-	if f.config.Get().RecordDemoMatches {
-		t.Fatal("still stored as on")
-	}
-}
-
-func TestClipPaddingOutOfRangeIsClamped(t *testing.T) {
-	// Clamped rather than refused: odd padding only changes how long a clip is. A cleared field arrives
-	// as 0.
-	cases := map[string]struct{ sent, want int }{
-		"below": {0, 1},
-		"above": {100, 60},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			view := f.saveSettings(settingsBody{"clipPaddingSeconds": c.sent})
-			if view.ClipPaddingSeconds != c.want || f.config.Get().ClipPaddingSeconds != c.want {
-				t.Fatalf("padding = %d (stored %d), want %d", view.ClipPaddingSeconds, f.config.Get().ClipPaddingSeconds, c.want)
-			}
-		})
 	}
 }
 

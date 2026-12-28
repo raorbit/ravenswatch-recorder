@@ -6,9 +6,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/appinfo"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/update"
+	"github.com/raorbit/ravenswatch-recorder/internal/appinfo"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/update"
 )
 
 const (
@@ -60,7 +60,7 @@ func toUpdateState(state update.State) UpdateState {
 }
 
 // dryRunUpdateState is what the update controls show in a dry run, which has no updater. An update
-// would come back as a normal run that records, and without OBS a dry run can't tell an open Dota
+// would come back as a normal run that records, and without OBS a dry run can't tell an open game
 // from a closed one, so its unattended install could land in the middle of a session.
 var dryRunUpdateState = UpdateState{
 	Status: string(update.StatusError),
@@ -135,7 +135,7 @@ func UpdateBusy(reading StatusReading, ok bool) update.Busy {
 }
 
 // IdleForInstall is the stricter test for installing with nobody watching: nothing recording, OBS not
-// wanted (Dota closed and no frames lately), no delete still to do, and the window closed to the tray.
+// wanted (the game closed), no delete still to do, and the window closed to the tray.
 // The install quits the app, and a delete still waiting on the maintenance lock may not get to run
 // first: its row would be back after the relaunch with nothing said.
 func (s *Shell) IdleForInstall(reading StatusReading, ok bool) bool {
@@ -150,7 +150,7 @@ func (s *Shell) setLaunchAtLogin(on bool) bool {
 	if s.prefs == nil {
 		return false
 	}
-	if !appinfo.IsInstalledBuild() {
+	if !appinfo.IsReleaseBuild() {
 		return s.prefs.SetLaunchAtLogin(on)
 	}
 	exe, err := os.Executable()
@@ -178,7 +178,7 @@ func (s *Shell) switchLaunchAtLogin(key runKey, exe string, on bool) bool {
 // applyLaunchAtLogin makes Windows match the stored preference. It runs at every start as well, so
 // an entry that points at an older install path is put right.
 func (s *Shell) applyLaunchAtLogin() {
-	if s.prefs == nil || !appinfo.IsInstalledBuild() {
+	if s.prefs == nil || !appinfo.IsReleaseBuild() {
 		return
 	}
 	exe, err := os.Executable()

@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/raorbit/dota-recorder-go/internal/settings"
 )
 
 func TestTheStaleCutoffOutlastsThreeFfmpegCeilings(t *testing.T) {
@@ -100,62 +98,5 @@ func TestRunRependsOrphansBeforeGenerating(t *testing.T) {
 			t.Fatalf("status = %s after 10s", f.clip(orphan).Status)
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func enableAutoClip(t *testing.T, f *fixture, padding int) {
-	t.Helper()
-	err := f.settings.Update(func(s *settings.Settings) {
-		s.AutoClipOnRampage = true
-		s.ClipPaddingSeconds = padding
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRampagesArePaddedClampedAndQueuedAsAutoClips(t *testing.T) {
-	f := newFixture(t)
-	enableAutoClip(t, f, 8)
-	parent := f.seedMatchWithVideo(intPtr(1800))
-	kills := []float64{3, 8, 13, 18, 23, 500, 900, 905, 910, 915, 920}
-
-	f.svc.AutoClipRampages(background, parent, kills, 925)
-
-	clips, err := f.store.FindClipsByMatch(background, parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(clips) != 2 {
-		t.Fatalf("clips = %+v", clips)
-	}
-	if c := clips[0]; c.Kind != "auto" || c.TriggerReason != "rampage" || c.StartOffsetS != 0 || c.EndOffsetS != 31 {
-		t.Fatalf("first = %+v", c)
-	}
-	if c := clips[1]; c.StartOffsetS != 892 || c.EndOffsetS != 925 {
-		t.Fatalf("second = %+v", c)
-	}
-}
-
-func TestNoAutoClipIsMadeUnlessTheUserTurnedItOn(t *testing.T) {
-	f := newFixture(t)
-	parent := f.seedMatchWithVideo(intPtr(1800))
-
-	f.svc.AutoClipRampages(background, parent, []float64{10, 20, 30, 40, 50}, 100)
-
-	if clips, _ := f.store.FindClipsByMatch(background, parent); len(clips) != 0 {
-		t.Fatalf("clips = %+v", clips)
-	}
-}
-
-func TestAnAutoClipForAMatchWithoutVideoIsDroppedQuietly(t *testing.T) {
-	f := newFixture(t)
-	enableAutoClip(t, f, 8)
-	parent := f.seedMatch("", intPtr(100))
-
-	f.svc.AutoClipRampages(background, parent, []float64{10, 20, 30, 40, 50}, 100)
-
-	if clips, _ := f.store.FindClipsByMatch(background, parent); len(clips) != 0 {
-		t.Fatalf("clips = %+v", clips)
 	}
 }

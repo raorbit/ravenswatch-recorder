@@ -100,7 +100,7 @@ func noScript(t *testing.T) func(string, string) (scriptAnswer, error) {
 	}
 }
 
-const feedURL = "https://api.github.com/repos/raorbit/dota-recorder/releases/latest"
+const feedURL = "https://api.github.com/repos/raorbit/ravenswatch-recorder/releases/latest"
 
 // What brought this in: a machine that reaches GitHub through the proxy typed into Windows' settings.
 func TestTheUpdaterGoesThroughTheProxyWindowsIsSetToUse(t *testing.T) {
@@ -132,7 +132,7 @@ func TestAHostWindowsExceptsGoesDirect(t *testing.T) {
 func TestThisMachineIsNeverReachedThroughAProxy(t *testing.T) {
 	c := chooserFor(windowsProxyConfig{proxies: "proxy.example:8080", scriptURL: "http://proxy.example/set-up.pac"}, noScript(t))
 
-	for _, target := range []string{"http://127.0.0.1:4466/x", "http://localhost:8080/x", "http://[::1]:8080/x"} {
+	for _, target := range []string{"http://127.0.0.1:4486/x", "http://localhost:8080/x", "http://[::1]:8080/x"} {
 		if got := chosen(t, c, target); got != "" {
 			t.Errorf("%s goes through %q, want no proxy", target, got)
 		}

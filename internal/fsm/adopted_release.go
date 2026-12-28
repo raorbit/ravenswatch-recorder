@@ -15,13 +15,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // Every 0.1.x before the adoption floors adopted the unreferenced recordings in its roots by their
 // names alone, and a root may be where the user's own OBS saves too, so an upgraded library may hold
-// the user's own recordings as unstarred gsi_only rows, first in line for retention's delete and the
+// the user's own recordings as unstarred adopted rows, first in line for retention's delete and the
 // archiver's move. Once, on the first boot whose floors are saved, those rows are released: each
 // leaves the library and its file stays where it is, below its folder's floor, as the floors would
 // have had it. Then adoptionReleaseFile is written next to the floors, exactly
@@ -45,7 +45,7 @@ var appOnlyBasename = regexp.MustCompile(
 	`^(?:\d+-\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}(?: \(\d+\))?\.(?:mp4|mkv|mov)|(?:clip-\d+-)?\d+-clip-\d+\.mp4)$`)
 
 // releaseRowsAdoptedBeforeTheFloors releases, once, the rows earlier boots adopted before any floor
-// existed. Each unstarred gsi_only row created before the cutoff that still holds a video leaves the
+// existed. Each unstarred adopted row created before the cutoff that still holds a video leaves the
 // library; a row with clips (or markers or pauses, which no import writes) keeps itself and them and
 // drops only its video, so retention leaves the file alone. No file is touched. Kept as they are:
 //
@@ -298,7 +298,7 @@ func (r *Recovery) releaseRowsAdoptedBeforeTheFloors(ctx context.Context) {
 }
 
 // AdoptedRowsHeldBefore is for retention. Until the release has run in this process (it hasn't run
-// yet, or it waits or failed), an unstarred gsi_only row created before
+// yet, or it waits or failed), an unstarred adopted row created before
 // the time this returns (store.Match.AdoptedBefore) is one the release may take out, maybe the user's
 // own OBS recording, and the sweeper must not delete it nor the archiver move it: either would do to
 // the user's file what the release exists to stop. Once the release has run, or when there is no data

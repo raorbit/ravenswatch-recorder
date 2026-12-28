@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 // logLines captures what a writer logs, one text-handler line per entry.

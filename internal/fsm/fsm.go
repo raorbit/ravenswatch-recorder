@@ -1,11 +1,12 @@
-// Package fsm is the match state machine: it reads GSI frames and decides when to start and stop
-// recording, tags the timeline, and keeps the journal that makes a recording survive a crash.
+// Package fsm is the run state machine: it reads the frames made from the game's log and decides when
+// to start and stop recording, tags the timeline, and keeps the journal that makes a recording survive
+// a crash.
 //
-// Recording arms early, at hero selection or pre-game, so OBS's start latency can't clip the opening
-// of the match. GAME_IN_PROGRESS is also a valid entry, for launching mid-match, gated on the player
-// actually playing. POST_GAME, or a forced finalize from the watchdog, cuts the recording: thumbnail
-// before stop, then the match row and its markers and pauses in one transaction. Unknown game states
-// hold still, so the machine survives Dota client changes.
+// Recording starts while the first chapter loads, so OBS's start latency can't clip the opening of the
+// run, and one recording covers every chapter. A run already being played is a valid entry too, for
+// an app started late. The run ending, the lobby, or a forced finalize from the watchdog cuts the
+// recording: thumbnail before stop, then the match row and its markers in one transaction. A run's
+// row says "match" throughout the code, the name this app's origin, a Dota recorder, gave it.
 package fsm
 
 import (
@@ -20,19 +21,13 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const (
-	stateHeroSelection  = "DOTA_GAMERULES_STATE_HERO_SELECTION"
-	stateStrategyTime   = "DOTA_GAMERULES_STATE_STRATEGY_TIME"
-	statePreGame        = "DOTA_GAMERULES_STATE_PRE_GAME"
-	stateGameInProgress = "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"
-	statePostGame       = "DOTA_GAMERULES_STATE_POST_GAME"
-
 	// liveDurationClamp is the bound for live tagging, which has no final duration yet. Offsets are
 	// naturally inside it, and finalize clamps them again to the real one.
 	liveDurationClamp = math.MaxFloat64
@@ -64,8 +59,9 @@ const (
 	// frame while a match waits to record, and a screenshot per frame is pointless.
 	renderProbeIntervalMS = 5_000
 
-	// logEvery spaces repeated lines out at the 10 Hz feed: one a minute, after the first.
-	logEvery = 600
+	// logEvery spaces repeated lines out while a start is retried once a second: one a
+	// minute, after the first.
+	logEvery = 60
 
 	// unconfirmedRunsBeforeX264 is how many runs of OBS in a row may accept a start and never start it
 	// before an auto-picked hardware encoder is switched to x264. The first one restarts OBS, which
@@ -133,7 +129,7 @@ type Recorder interface {
 	// needed. It never fails on a down OBS.
 	EnsureConnected() bool
 	// IsReady reports whether OBS has an active scene and a live audio source, the arm-time gate that
-	// keeps a green GSI card from recording a black or silent file.
+	// keeps a game that is seen from recording a black or silent file.
 	IsReady() bool
 	// IsRecording reports whether OBS believes a recording is active.
 	IsRecording() bool
@@ -169,12 +165,6 @@ type Thumbnailer interface {
 // Restarter ends a wedged OBS so it comes back fresh, reporting whether it ended one.
 type Restarter interface {
 	RestartOBS(reason string) bool
-}
-
-// AutoClipper cuts highlight clips out of a recording that has just been saved. It decides for itself
-// whether the user wants them, and it must not block: it runs on the frame that ended the match.
-type AutoClipper interface {
-	AutoClipRampages(ctx context.Context, matchRowID int64, killOffsetsS []float64, durationClampS float64)
 }
 
 // Publisher tells the UI about what happened.
@@ -243,13 +233,11 @@ type Options struct {
 	Restarter Restarter // optional
 	// EncoderFallback is optional. Without one the encoder is never switched.
 	EncoderFallback EncoderFallback
-	// AutoClipper is optional. Without one no highlight clips are cut.
-	AutoClipper AutoClipper
-	Logger      *slog.Logger
+	Logger          *slog.Logger
 }
 
-// Machine interprets frames. Every transition holds mu, so the 10 Hz feed, the watchdog and the
-// manual stop can't interleave and a recording finalizes exactly once. State and
+// Machine interprets frames. Every transition holds mu, so the feed, the watchdog, the
+// marker hotkey and the manual stop can't interleave and a recording finalizes exactly once. State and
 // HasPendingOrphanedStop stay lock-free, because a status poll mustn't wait behind a start that can
 // block for 15 seconds.
 type Machine struct {
@@ -261,9 +249,8 @@ type Machine struct {
 	clock     clock.Source
 	restarter Restarter
 	encoder   EncoderFallback
-	clipper   AutoClipper
 	log       *slog.Logger
-	diff      func(prev, curr *gsi.Frame, state *taggerState, recordConfirmedNanos int64, durationS float64) []PendingMarker
+	diff      func(curr *game.Frame, state *taggerState, recordConfirmedNanos int64, durationS float64) []PendingMarker
 
 	mu      sync.Mutex
 	state   atomic.Int32
@@ -274,7 +261,8 @@ type Machine struct {
 	// the next boot's orphan scan adopts the file instead.
 	orphaned atomic.Pointer[orphanedStop]
 
-	demoSkipLogged       bool
+	// stoppedByUser holds off a new recording until the run the user stopped recording is over.
+	stoppedByUser        bool
 	notConnectedCount    int
 	notReadyCount        int
 	renderProbed         bool
@@ -301,7 +289,6 @@ func New(opts Options) *Machine {
 		publisher: opts.Publisher,
 		clock:     opts.Clock,
 		restarter: opts.Restarter,
-		clipper:   opts.AutoClipper,
 		log:       opts.Logger,
 		diff:      diff,
 	}
@@ -344,31 +331,27 @@ func (m *Machine) ReleaseIdleAudio() {
 }
 
 // OnFrame drives the machine from one frame.
-func (m *Machine) OnFrame(frame gsi.Frame) {
+func (m *Machine) OnFrame(frame game.Frame) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.onFrame(frame)
 }
 
-func (m *Machine) onFrame(frame gsi.Frame) {
-	gs := frame.GameState
-
+func (m *Machine) onFrame(frame game.Frame) {
 	switch m.State() {
 	case StateIdle:
-		// Checked for every idle frame so the log latch resets on the first non-demo one.
-		if m.demoBlocked(&frame) {
-			return
-		}
-		if isArmState(gs) || (gs == stateGameInProgress && isPlaying(&frame)) {
+		if !inRun(&frame) {
+			m.stoppedByUser = false
+		} else if !m.stoppedByUser {
 			m.startRecording(frame)
 		}
 	case StateRecording:
 		switch {
-		case gs == statePostGame:
+		case frame.State == game.StateRunOver || frame.State == game.StateLobby:
 			m.finalizeRecording()
 		case m.shouldRollToNewRecording(&frame):
-			m.log.Info("fsm: new match while recording, finalizing the current one first",
-				"state", frame.GameState, "match_id", frame.MatchID)
+			m.log.Info("fsm: new run while recording, finalizing the current one first",
+				"state", frame.State, "match_id", frame.RunID)
 			m.finalizeRecording()
 			if m.State() == StateIdle {
 				m.onFrame(frame)
@@ -380,14 +363,26 @@ func (m *Machine) onFrame(frame gsi.Frame) {
 	// ARMED and STOPPING are transient, and a frame arriving during them is a no-op.
 }
 
-// ForceFinalize finalizes the in-flight recording as if POST_GAME had arrived, for when the feed died
-// mid-match. A no-op when not recording.
+// ForceFinalize finalizes the in-flight recording as if the run had ended, for when the feed died
+// mid-run. A no-op when not recording.
 func (m *Machine) ForceFinalize() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.State() == StateRecording {
 		m.log.Info("fsm: force-finalizing the recording in flight")
 		m.finalizeRecording()
+	}
+}
+
+// StopByUser finalizes the recording in flight and leaves the rest of the run unrecorded. The next run
+// records again. Without the hold the next frame, a second later, would start a new recording.
+func (m *Machine) StopByUser() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.State() == StateRecording {
+		m.log.Info("fsm: stopped by the user")
+		m.finalizeRecording()
+		m.stoppedByUser = true
 	}
 }
 
@@ -402,7 +397,7 @@ func (m *Machine) ForceFinalize() {
 //
 // An output OBS ended on its own counts as broken when OBS can't render either, because with a hardware
 // encoder a mid-match GPU reset makes OBS stop the output with an encode error rather than leave it
-// flat. An output that stopped while OBS still renders is left for POST_GAME: the user did that, or
+// flat. An output that stopped while OBS still renders is left for the end of the run: the user did that, or
 // the disk filled, and a restart can't fix either.
 //
 // An output found inactive on a later connection than the last one it was seen active on is the
@@ -573,56 +568,49 @@ func (m *Machine) StopOrphanedRecording() bool {
 	return true
 }
 
-func isArmState(gs string) bool {
-	return gs == stateHeroSelection || gs == stateStrategyTime || gs == statePreGame
+func inRun(frame *game.Frame) bool {
+	return frame.State == game.StateLoading || frame.State == game.StateInRun
 }
 
-func isPlaying(frame *gsi.Frame) bool {
-	return frame.Activity == "playing"
-}
-
-// demoBlocked reports a Hero Demo with demo recording off. The setting is read per frame, so toggling
-// it applies at once. A demo already recording is untouched: this only guards the start.
-func (m *Machine) demoBlocked(frame *gsi.Frame) bool {
-	if !frame.IsHeroDemo() || m.settings.Get().RecordDemoMatches {
-		m.demoSkipLogged = false
+// shouldRollToNewRecording reports a frame of another run than the one being recorded, for when the
+// end of that one was missed. A seed can only be compared once both are known, and a chapter number
+// never goes down within a run.
+func (m *Machine) shouldRollToNewRecording(frame *game.Frame) bool {
+	s := m.session
+	if s == nil || !inRun(frame) {
 		return false
 	}
-	if !m.demoSkipLogged {
-		m.demoSkipLogged = true
-		m.log.Info("fsm: Hero Demo detected, not recording (demo recording is off in settings)")
+	if s.runID != 0 && frame.RunID != 0 && frame.RunID != s.runID {
+		return true
 	}
+	return frame.Chapter != 0 && frame.Chapter < s.chapter
+}
+
+// AddMarker marks this moment of the recording, and reports whether there was one to mark.
+func (m *Machine) AddMarker() bool {
+	// Read before the lock, which a slow finalize can hold: the press is the moment that counts.
+	pressed := m.clock.Nanos()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.session
+	if m.State() != StateRecording || s == nil {
+		return false
+	}
+	m.addMarker(s, PendingMarker{
+		Type:         markerManual,
+		VideoOffsetS: offsetSeconds(pressed, s.recordConfirmedNanos, liveDurationClamp),
+		Source:       "hotkey",
+	}, m.clock.WallMillis())
+	m.log.Info("fsm: marker added by hotkey", "session", s.surrogateID)
 	return true
 }
 
-func (m *Machine) shouldRollToNewRecording(frame *gsi.Frame) bool {
-	s := m.session
-	if s == nil {
-		return false
-	}
-	if s.matchID != 0 && frame.MatchID != 0 && frame.MatchID != s.matchID {
-		return true
-	}
-	// A game that reached GAME_IN_PROGRESS without a match id (a Hero Demo, a local lobby) never
-	// gains one, so an id appearing now is the next match's. Its loading frames carry the id before
-	// its HERO_SELECTION does. Without this roll, observe stamps that id and that match's 0/0/0 onto
-	// this recording, and enrichment files it under the wrong match.
-	if s.matchID == 0 && frame.MatchID != 0 && s.reachedGameInProgress {
-		return true
-	}
-	// A demo flip is a session change the other guards can miss: a demo that follows a real match
-	// brings no new id, and a session entered at GAME_IN_PROGRESS skips the arm states. It keys on the
-	// demo flag rather than any map-name change, because rolling on a name churning between phases
-	// would shred a real match. A frame with no map block carries no identity.
-	if frame.MapName != "" && s.mapIdentitySeen && frame.IsHeroDemo() != s.heroDemo {
-		return true
-	}
-	// An arm state only means a new match once this one already reached GAME_IN_PROGRESS. Before that
-	// it's just this draft's own frames, of which Dota streams many.
-	return isArmState(frame.GameState) && s.reachedGameInProgress
+func (m *Machine) addMarker(s *session, marker PendingMarker, wallMs int64) {
+	s.markers = append(s.markers, marker)
+	m.appendJournalEvent(s, "marker", wallMs, marker.GameClock, m.markerPayload(marker))
 }
 
-func (m *Machine) startRecording(frame gsi.Frame) {
+func (m *Machine) startRecording(frame game.Frame) {
 	if !m.recorder.EnsureConnected() {
 		m.logEveryN(&m.notConnectedCount, "fsm: cannot start recording, OBS is not connected; will retry on the next frame")
 		return
@@ -639,7 +627,7 @@ func (m *Machine) startRecording(frame gsi.Frame) {
 	}
 	if o := m.orphaned.Load(); o != nil {
 		// This start's corrective StopRecord supersedes the bounded retries, so they stand down first.
-		m.log.Info("fsm: new match arming, cancelling the orphaned-stop retries", "match_row", o.matchRowID)
+		m.log.Info("fsm: new run arming, cancelling the orphaned-stop retries", "match_row", o.matchRowID)
 		m.orphaned.Store(nil)
 	}
 
@@ -681,20 +669,17 @@ func (m *Machine) startRecording(frame gsi.Frame) {
 	s.obsEpoch = m.recorder.ConnectionEpoch()
 	s.observe(&frame)
 	s.lastFrame = &frame
-	if frame.GameState == stateGameInProgress {
-		s.reachedGameInProgress = true
-	}
-	// Tagging only detects edges from the second frame on, so a match that opens paused would lose its
-	// leading span. Gated on real gameplay so a paused flag during the draft can't open one.
-	startsPaused := frame.GameState == stateGameInProgress && isPlaying(&frame) && frame.Paused
+	// Edges are only detected from the second frame on, so a run joined while paused would lose its
+	// leading span.
+	startsPaused := frame.State == game.StateInRun && frame.Paused
 	if startsPaused {
 		s.openPause(frame.WallClockMillis)
 	}
 	m.openJournal(s, &frame)
 	if startsPaused {
-		gameClock := frame.GameClock
-		m.appendJournalEvent(s, "pause_open", frame.WallClockMillis, &gameClock, "")
+		m.appendJournalEvent(s, "pause_open", frame.WallClockMillis, nil, "")
 	}
+	m.tag(s, &frame)
 
 	m.session = s
 	m.setState(StateRecording)
@@ -721,7 +706,7 @@ func (m *Machine) startRecording(frame gsi.Frame) {
 // An OBS that exited before confirming crashed while it started the output, where it opens the
 // encoder. That asks for x264 at once: waiting for a second run let such crashes use up the
 // relaunches the supervisor allows before x264 was written, which left OBS down for the rest of the
-// Dota session. Nor is OBS restarted: the supervisor relaunched it as soon as it exited, so a heal
+// session. Nor is OBS restarted: the supervisor relaunched it as soon as it exited, so a heal
 // would only end that fresh OBS and spend one more of those relaunches. The relaunch may have read the
 // profile before the switch, and then crashes the same way once more; the one after it loads x264.
 // This can't loop either: a crash never asks for a restart, so only the supervisor relaunches OBS, and
@@ -756,38 +741,34 @@ func (m *Machine) callStart() (err error) {
 	return m.recorder.StartRecording()
 }
 
-func (m *Machine) tagAndObserve(frame gsi.Frame) {
+func (m *Machine) tagAndObserve(frame game.Frame) {
 	s := m.session
 	if s == nil {
 		return
 	}
 	last := s.lastFrame
-	detected := m.diff(last, &frame, s.tagger, s.recordConfirmedNanos, liveDurationClamp)
-	if len(detected) > 0 {
-		s.markers = append(s.markers, detected...)
-		for _, marker := range detected {
-			m.appendJournalEvent(s, "marker", frame.WallClockMillis, marker.GameClock, m.markerPayload(marker))
-		}
-	}
+	m.tag(s, &frame)
 
 	// A recording that opens mid-pause has its leading span seeded at the start, so last is set by
 	// here. The matches row only exists at finalize, so spans are buffered until then.
 	was := last != nil && last.Paused
-	gameClock := frame.GameClock
 	if !was && frame.Paused {
 		s.openPause(frame.WallClockMillis)
-		m.appendJournalEvent(s, "pause_open", frame.WallClockMillis, &gameClock, "")
+		m.appendJournalEvent(s, "pause_open", frame.WallClockMillis, nil, "")
 	} else if was && !frame.Paused {
 		s.closePause(frame.WallClockMillis)
-		m.appendJournalEvent(s, "pause_close", frame.WallClockMillis, &gameClock, "")
+		m.appendJournalEvent(s, "pause_close", frame.WallClockMillis, nil, "")
 	}
 
 	s.observe(&frame)
 	s.lastFrame = &frame
-	if frame.GameState == stateGameInProgress {
-		s.reachedGameInProgress = true
-	}
 	m.updateJournalSnapshot(s, "recording", "", "")
+}
+
+func (m *Machine) tag(s *session, frame *game.Frame) {
+	for _, marker := range m.diff(frame, s.tagger, s.recordConfirmedNanos, liveDurationClamp) {
+		m.addMarker(s, marker, frame.WallClockMillis)
+	}
 }
 
 func (m *Machine) finalizeRecording() {
@@ -830,29 +811,10 @@ func (m *Machine) finalizeRecording() {
 
 	m.publisher.Publish("match.recorded", map[string]any{
 		"id":          matchRowID,
-		"hero":        s.hero,
 		"durationS":   durationS,
 		"markerCount": len(s.markers),
 	})
-	m.autoClip(matchRowID, s, durationClampS)
 	m.log.Info("fsm: recording finalized", "match_row", matchRowID, "markers", len(s.markers), "seconds", durationS)
-}
-
-// autoClip offers the saved recording's kills to the clipper. It runs only once the row is committed:
-// a clip needs its parent row, and a clip that fails must not be able to undo a saved match. The
-// offsets are the live ones and the clamp is the unfloored duration, so a span in the last partial
-// second isn't pulled short.
-func (m *Machine) autoClip(matchRowID int64, s *session, durationClampS float64) {
-	if m.clipper == nil {
-		return
-	}
-	var kills []float64
-	for _, marker := range s.markers {
-		if marker.Type == "kill" {
-			kills = append(kills, marker.VideoOffsetS)
-		}
-	}
-	m.clipper.AutoClipRampages(background, matchRowID, kills, durationClampS)
 }
 
 // captureAndStop takes the thumbnail and then stops, in that order, and never loses the recording to
@@ -877,8 +839,8 @@ func (m *Machine) captureAndStop(s *session) (videoPath, thumbPath string) {
 func (m *Machine) persistFinalized(s *session, videoPath, thumbPath string, fileSize *int64, durationS int, durationClampS float64, now int64) (int64, error) {
 	var matchRowID int64
 	err := m.store.InTx(background, func(tx *store.Tx) error {
-		// Every recording keeps its Dota match id, even when the match already has a row: a match
-		// split by a heal or an abandon and rejoin yields one row per part, each enriched on its own.
+		// Every recording keeps its run id, even when the run already has a row: a run split by a heal
+		// yields one row per part, and each gets the outcome.
 		var err error
 		matchRowID, err = tx.InsertMatch(background, m.newMatchRow(s, videoPath, thumbPath, fileSize, durationS, now))
 		if err != nil {
@@ -906,20 +868,16 @@ func (m *Machine) persistFinalized(s *session, videoPath, thumbPath string, file
 	return matchRowID, nil
 }
 
-// newMatchRow leaves the result, MMR and lobby fields null: enrichment fills those in, and live GSI
-// can't reliably know them.
+// newMatchRow leaves the hero, result and difficulty null: the save the game writes afterwards has them.
 func (m *Machine) newMatchRow(s *session, videoPath, thumbPath string, fileSize *int64, durationS int, now int64) store.NewMatch {
-	kills, deaths, assists := s.kills, s.deaths, s.assists
 	started := s.recordStartedWallMs
-	played := now // finalize time, which enrichment may correct to the match start
+	played := now // finalize time
 	return store.NewMatch{
-		DotaMatchID:         dotaMatchID(s),
+		RunID:               runID(s),
 		RecordKind:          "match",
 		EnrichmentState:     "pending",
-		Hero:                s.hero,
-		Kills:               &kills,
-		Deaths:              &deaths,
-		Assists:             &assists,
+		Level:               s.level,
+		Chapter:             chapterOrNil(s.chapter),
 		DurationS:           &durationS,
 		PlayedAt:            &played,
 		VideoPath:           videoPath,
@@ -930,11 +888,18 @@ func (m *Machine) newMatchRow(s *session, videoPath, thumbPath string, fileSize 
 	}
 }
 
-func dotaMatchID(s *session) *int64 {
-	if s.matchID == 0 {
+func chapterOrNil(chapter int) *int {
+	if chapter == 0 {
 		return nil
 	}
-	id := s.matchID
+	return &chapter
+}
+
+func runID(s *session) *int64 {
+	if s.runID == 0 {
+		return nil
+	}
+	id := s.runID
 	return &id
 }
 
@@ -1132,23 +1097,20 @@ func (m *Machine) attachRecoveredVideo(o *orphanedStop, path string) {
 	m.log.Info("fsm: late stop recovered the video", "path", path, "match_row", o.matchRowID)
 }
 
-func (m *Machine) openJournal(s *session, frame *gsi.Frame) {
+func (m *Machine) openJournal(s *session, frame *game.Frame) {
 	now := m.clock.WallMillis()
 	wall := frame.WallClockMillis
-	kills, deaths, assists := s.kills, s.deaths, s.assists
 	err := m.store.OpenSession(background, store.Session{
 		SessionID:             s.surrogateID,
 		SurrogateID:           s.surrogateID,
 		State:                 "recording",
-		DotaMatchID:           dotaMatchID(s),
-		Hero:                  s.hero,
+		RunID:                 runID(s),
+		Level:                 s.level,
+		Chapter:               chapterOrNil(s.chapter),
 		RecordConfirmedWallMs: s.recordConfirmedWallMs,
 		RecordStartedWallMs:   s.recordStartedWallMs,
 		LastFrameWallMs:       &wall,
-		LastGameState:         frame.GameState,
-		Kills:                 &kills,
-		Deaths:                &deaths,
-		Assists:               &assists,
+		LastGameState:         string(frame.State),
 		OpenedAt:              now,
 		UpdatedAt:             now,
 	})
@@ -1163,18 +1125,15 @@ func (m *Machine) updateJournalSnapshot(s *session, state, videoPath, thumbPath 
 	if last := s.lastFrame; last != nil {
 		wall := last.WallClockMillis
 		lastWall = &wall
-		lastState = last.GameState
+		lastState = string(last.State)
 	}
-	kills, deaths, assists := s.kills, s.deaths, s.assists
 	_, err := m.store.UpdateSnapshot(background, s.surrogateID, store.Snapshot{
 		State:           state,
-		DotaMatchID:     dotaMatchID(s),
-		Hero:            s.hero,
+		RunID:           runID(s),
+		Level:           s.level,
+		Chapter:         chapterOrNil(s.chapter),
 		LastFrameWallMs: lastWall,
 		LastGameState:   lastState,
-		Kills:           &kills,
-		Deaths:          &deaths,
-		Assists:         &assists,
 		VideoPath:       videoPath,
 		ThumbPath:       thumbPath,
 		UpdatedAt:       m.clock.WallMillis(),
@@ -1199,7 +1158,7 @@ func (m *Machine) appendJournalEvent(s *session, kind string, wallMs int64, game
 
 // journaledMarker is the frozen JSON shape of a journaled marker, shared by the writer here and the
 // reader in crash recovery. Renaming a key would silently drop every marker recovered from a
-// crash-era journal, including one written by 0.1.x.
+// crash-era journal.
 type journaledMarker struct {
 	Type         string  `json:"type"`
 	VideoOffsetS float64 `json:"videoOffsetS"`

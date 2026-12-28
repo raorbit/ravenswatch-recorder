@@ -3,7 +3,7 @@ package obs
 import (
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
 )
 
 func TestADryRunIsAlwaysReadyAndRecordsNothing(t *testing.T) {

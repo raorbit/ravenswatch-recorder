@@ -1,5 +1,4 @@
-// Package settings reads and writes the user's settings as settings.json in the data directory, the
-// same file and shape as 0.1.x so the one-time import at cut-over is a copy.
+// Package settings reads and writes the user's settings as settings.json in the data directory.
 package settings
 
 import (
@@ -23,9 +22,9 @@ import (
 
 const (
 	// ManagedOBSPort is the obs-websocket port of the app's own OBS. It's private so it never clashes
-	// with a user's own OBS. It is the port 0.1.x gave its OBS, so the settings and the firewall rule
-	// of an install that updates into this app already name it.
-	ManagedOBSPort = 4466
+	// with a user's own OBS, and it differs
+	// from the ports the Dota and Deadlock recorders give theirs, so all three can run at once.
+	ManagedOBSPort = 4486
 
 	// BuiltinMicrophoneID and BuiltinDesktopID are the reserved ids of the two mixer rows that always
 	// exist. A row shows up in the UI whether or not it's capturing, so nothing is ever captured
@@ -97,17 +96,16 @@ type Settings struct {
 	// such key, and a 0.1.x from before its settings loader kept unknown keys refuses a file that
 	// carries one, falling back to its defaults, so the key is left out whenever the list is empty.
 	// Only a soak import into this app's own data folder fills it.
-	ReadOnlyDirs   []string `json:"readOnlyDirs,omitempty"`
-	AccountID      *int64   `json:"accountId"`
-	OpenDotaAPIKey string   `json:"opendotaApiKey"`
-	// GSIAuthToken blank accepts every frame, so a half-configured install never goes dark.
-	GSIAuthToken string `json:"gsiAuthToken"`
+	ReadOnlyDirs []string `json:"readOnlyDirs,omitempty"`
+	// GameDir is the game's install folder. Blank finds it through Steam.
+	GameDir string `json:"gameDir"`
+	// MarkerHotkey marks the moment while recording. Blank turns it off.
+	MarkerHotkey string `json:"markerHotkey"`
+	// HeroNames are the names the user gave heroes, by the id the save knows them by.
+	HeroNames map[string]string `json:"heroNames"`
 	// AudioSources nil means a fresh install or a file predating the field, and only then is the
-	// Dota capture seeded. An empty list is the user clearing every source and stays empty.
-	AudioSources       []AudioSource `json:"audioSources"`
-	AutoClipOnRampage  bool          `json:"autoClipOnRampage"`
-	ClipPaddingSeconds int           `json:"clipPaddingSeconds"`
-	RecordDemoMatches  bool          `json:"recordDemoMatches"`
+	// game capture seeded. An empty list is the user clearing every source and stays empty.
+	AudioSources []AudioSource `json:"audioSources"`
 
 	// unknown holds the keys of the file that no setting above takes, a newer version's, each with
 	// its value as it was written. They are written back after the settings, as 0.1.x writes back the
@@ -119,14 +117,14 @@ type Settings struct {
 
 func defaults() Settings {
 	return Settings{
-		Resolution:         "1920x1080",
-		FPS:                30,
-		Quality:            "Stream",
-		Format:             "hybrid_mp4",
-		RetentionCapGB:     50,
-		OBSHost:            "127.0.0.1",
-		OBSPort:            ManagedOBSPort,
-		ClipPaddingSeconds: 8,
+		Resolution:     "1920x1080",
+		FPS:            30,
+		Quality:        "Stream",
+		Format:         "hybrid_mp4",
+		RetentionCapGB: 50,
+		OBSHost:        "127.0.0.1",
+		OBSPort:        ManagedOBSPort,
+		MarkerHotkey:   "F8",
 	}
 }
 
@@ -139,10 +137,7 @@ func (s *Settings) clone() *Settings {
 	c.ReadOnlyDirs = slices.Clone(s.ReadOnlyDirs)
 	c.AudioSources = slices.Clone(s.AudioSources)
 	c.unknown = maps.Clone(s.unknown)
-	if s.AccountID != nil {
-		account := *s.AccountID
-		c.AccountID = &account
-	}
+	c.HeroNames = maps.Clone(s.HeroNames)
 	return &c
 }
 
@@ -426,22 +421,22 @@ func backfill(s *Settings, defaultVideoDir string) {
 	if strings.TrimSpace(s.Format) == "" {
 		s.Format = base.Format
 	}
-	if s.ClipPaddingSeconds <= 0 {
-		s.ClipPaddingSeconds = base.ClipPaddingSeconds
-	}
 	if s.AudioSources == nil {
-		// "::dota2.exe" is an encoded title:class:exe with only the exe filled in, which WASAPI process
-		// capture resolves to the live Dota window. Game Capture needs the full triple instead.
+		// "::Ravenswatch.exe" is an encoded title:class:exe with only the exe filled in, which WASAPI process
+		// capture resolves to the live game window. Game Capture needs the full triple instead.
 		s.AudioSources = []AudioSource{{
 			ID:     newID(),
 			Kind:   "application",
-			Target: "::dota2.exe",
-			Label:  "Dota 2",
+			Target: "::Ravenswatch.exe",
+			Label:  "Ravenswatch",
 			Volume: 100,
 		}}
 	}
 	s.AudioSources = ensureBuiltinRow(s.AudioSources, BuiltinMicrophoneID, "input", "Microphone")
 	s.AudioSources = ensureBuiltinRow(s.AudioSources, BuiltinDesktopID, "output", "Desktop audio")
+	if s.HeroNames == nil {
+		s.HeroNames = map[string]string{}
+	}
 	if s.StorageLocations == nil {
 		s.StorageLocations = []StorageLocation{}
 	}

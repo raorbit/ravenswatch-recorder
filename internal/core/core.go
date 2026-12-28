@@ -11,18 +11,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/bridge"
-	"github.com/raorbit/dota-recorder-go/internal/clip"
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/enrich"
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
-	"github.com/raorbit/dota-recorder-go/internal/obs"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/retention"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/setup"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/bridge"
+	"github.com/raorbit/ravenswatch-recorder/internal/clip"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/hotkey"
+	"github.com/raorbit/ravenswatch-recorder/internal/obs"
+	"github.com/raorbit/ravenswatch-recorder/internal/outcome"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/retention"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const (
@@ -46,15 +46,13 @@ type Options struct {
 	OBSVersion string
 	// FFmpegPath is the ffmpeg that cuts clips. Blank leaves it to the PATH.
 	FFmpegPath string
-	// OpenDotaURL is where match details come from. Blank means the real OpenDota.
-	OpenDotaURL string
-	// GSIPort is the port the GSI cfg points Dota at.
-	GSIPort int
-	// SteamRegistry and ProgramFilesX86 are where the GSI setup looks for Steam. Nil and blank skip
-	// them, which leaves Dota unfound.
-	SteamRegistry   setup.Registry
+	// SteamRegistry and ProgramFilesX86 are where Steam is looked for. Nil and blank skip them, which
+	// leaves the game unfound unless the settings name its folder.
+	SteamRegistry   game.Registry
 	ProgramFilesX86 string
-	// DryRun ingests GSI, runs the state machine and writes the journal without ever starting OBS.
+	// GameRunning reports whether the game's process exists. Nil looks in the process table.
+	GameRunning func() (bool, error)
+	// DryRun follows the game, runs the state machine and writes the journal without ever starting OBS.
 	DryRun bool
 	// BridgeToken is this launch's secret for the window's API, and BridgeOrigins the origins a window
 	// can have. Version is what /health reports.
@@ -66,11 +64,10 @@ type Options struct {
 
 // Core is the running recorder.
 type Core struct {
-	log      *slog.Logger
-	db       *store.Store
-	receiver *gsi.Receiver
-	machine  *fsm.Machine
-	live     *liveOBS // nil in a dry run
+	log     *slog.Logger
+	db      *store.Store
+	machine *fsm.Machine
+	live    *liveOBS // nil in a dry run
 	// sweeper keeps recordings inside the disk budgets. Nil in a dry run.
 	sweeper *retention.Sweeper
 	// job holds OBS and ffmpeg, so they die with this process however it ends. Nil if Windows
@@ -90,19 +87,11 @@ type Core struct {
 	maintenance sync.Mutex
 }
 
-// Start brings up everything except the listeners, so the caller opens the GSI port only once a frame
-// can be handled. Unfinished recordings from a previous run are settled by the time it returns.
+// Start brings up everything except the listener. Unfinished recordings from a previous run are settled by the time it returns.
 func Start(opts Options) (*Core, error) {
 	logger := opts.Logger
 	clk := clock.System()
 	ctx, cancel := context.WithCancel(context.Background())
-
-	// First, before anything here writes to the data folder. Not in a dry run: the copy is made
-	// once, and one made while someone tries a build out would stand in for the library as the real
-	// first start found it.
-	if !opts.DryRun {
-		keepLibraryAsFound(opts.DataDir, opts.DatabasePath, opts.Version, time.Now(), logger)
-	}
 
 	config, err := settings.Load(opts.DataDir, opts.DefaultVideoDir, logger)
 	if err != nil {
@@ -133,7 +122,7 @@ func Start(opts Options) (*Core, error) {
 	recovery.RecoverJournal(ctx)
 	c.loops.Go(func() { recovery.ReconcileFolders(ctx) })
 
-	heartbeat := gsi.NewHeartbeat(clk)
+	heartbeat := game.NewHeartbeat(clk)
 	c.hub = bridge.NewHub(logger)
 	c.deletes = bridge.NewDeleteQueue(&c.maintenance, c.hub, logger)
 
@@ -164,24 +153,20 @@ func Start(opts Options) (*Core, error) {
 	}
 	c.loops.Go(func() { clips.Run(ctx) })
 
-	enricher := enrich.New(enrich.Options{
-		Store:     db,
-		Settings:  config,
-		Publisher: c.hub,
-		Clock:     clk,
-		Logger:    logger,
-		BaseURL:   opts.OpenDotaURL,
+	finder := game.NewFinder(game.FinderOptions{
+		Chosen:          func() string { return config.Get().GameDir },
+		Registry:        opts.SteamRegistry,
+		ProgramFilesX86: opts.ProgramFilesX86,
+		Logger:          logger,
 	})
-	c.loops.Go(func() { enricher.Run(ctx) })
-	c.loops.Go(func() { enricher.SortFailed(ctx) })
+	outcomes := outcome.New(outcome.Options{Store: db, Dir: finder.Dir, Publisher: hubEvents{hub: c.hub}, Logger: logger})
 
 	machineOptions := fsm.Options{
-		Store:       db,
-		Settings:    config,
-		Publisher:   hubEvents{hub: c.hub, onRecorded: enricher.Kick},
-		Clock:       clk,
-		AutoClipper: clips,
-		Logger:      logger,
+		Store:     db,
+		Settings:  config,
+		Publisher: hubEvents{hub: c.hub, onRecorded: outcomes.OnRecorded},
+		Clock:     clk,
+		Logger:    logger,
 	}
 	// Assigned only when there is an OBS, so the bridge sees a nil interface in a dry run.
 	var obsSettings bridge.OBS
@@ -235,12 +220,21 @@ func Start(opts Options) (*Core, error) {
 	c.status.Deletes = c.deletes.Pending
 	c.hub.SetStatus(c.status.Snapshot)
 
-	c.receiver = gsi.New(gsi.Options{
-		Settings:  config,
+	gameRunning := opts.GameRunning
+	if gameRunning == nil {
+		gameRunning = func() (bool, error) { return procs.IsExecutableRunning(game.Exe) }
+	}
+	source := game.NewSource(game.SourceOptions{
+		Dir:       finder.Dir,
+		Running:   gameRunning,
 		Heartbeat: heartbeat,
-		OnFrame:   c.machine.OnFrame,
-		Clock:     clk,
-		Logger:    logger,
+		// The outcomes first: finalizing a recording can take longer than the game does to save.
+		OnFrame: func(frame game.Frame) {
+			outcomes.OnFrame(frame)
+			c.machine.OnFrame(frame)
+		},
+		Clock:  clk,
+		Logger: logger,
 	})
 	watchdog := fsm.NewWatchdog(c.machine, heartbeat, logger)
 	c.loops.Go(func() { watchdog.Run(ctx) })
@@ -257,22 +251,34 @@ func Start(opts Options) (*Core, error) {
 		Deletes:     c.deletes,
 		Recorder:    c.machine,
 		Clips:       clips,
-		Enricher:    enricher,
-		Setup: setup.New(setup.Options{
-			Settings:        config,
-			GSIPort:         opts.GSIPort,
-			Registry:        opts.SteamRegistry,
-			ProgramFilesX86: opts.ProgramFilesX86,
-			Logger:          logger,
-		}),
-		OBS: obsSettings,
+		Game:        gameView{Finder: finder, outcomes: outcomes},
+		OBS:         obsSettings,
 	})
 	if err != nil {
 		c.Shutdown()
 		return nil, err
 	}
+	// Last, once everything a frame reaches is there.
+	c.loops.Go(func() { outcomes.Run(ctx) })
+	c.loops.Go(func() { source.Run(ctx) })
+	c.loops.Go(func() {
+		hotkey.Run(ctx, hotkey.Options{
+			Key:     func() string { return config.Get().MarkerHotkey },
+			Active:  func() bool { return c.machine.State() == fsm.StateRecording },
+			OnPress: func() { c.machine.AddMarker() },
+			Logger:  logger,
+		})
+	})
 	return c, nil
 }
+
+// gameView is what the window can ask about the game.
+type gameView struct {
+	*game.Finder
+	outcomes *outcome.Watcher
+}
+
+func (v gameView) Heroes() map[string]game.Counters { return v.outcomes.Heroes() }
 
 // adoptReadOnlyDirs clears the read-only folders a soak import left in the settings, before recovery,
 // retention or the window read them (settings.AdoptReadOnlyDirs has the why). A save that fails
@@ -289,11 +295,6 @@ func adoptReadOnlyDirs(config *settings.Store, logger *slog.Logger) {
 		return
 	}
 	logger.Info("core: no folder is read-only any more; the ones a soak import had named are the app's own where its settings name them", "folders", len(adopted))
-}
-
-// GSIHandler serves POST /gsi.
-func (c *Core) GSIHandler() http.Handler {
-	return c.receiver.Handler()
 }
 
 // BridgeHandler serves the window's REST and WebSocket API.
@@ -360,8 +361,8 @@ func lowDiskStatus(observed *retention.LowDisk) *bridge.LowDisk {
 	}
 }
 
-// hubEvents hands the state machine's events to the Hub, and tells the enricher when a match has
-// been saved so its first lookup doesn't wait for the next poll.
+// hubEvents hands the state machine's events to the Hub, and says when a recording has been
+// stored, so an outcome that was known first reaches it.
 type hubEvents struct {
 	hub        *bridge.Hub
 	onRecorded func()
@@ -448,7 +449,7 @@ func newLiveOBS(opts Options, config *settings.Store, clk clock.Source, hub *bri
 }
 
 // attach finishes the parts that read the machine, which itself needs the controller.
-func (l *liveOBS) attach(machine *fsm.Machine, heartbeat *gsi.Heartbeat) {
+func (l *liveOBS) attach(machine *fsm.Machine, heartbeat *game.Heartbeat) {
 	// The size a recording is stored with is read while OBS is still closing its file. The correction
 	// waits for the machine's lock, and the event arrives on the socket's reader, which can't wait.
 	l.events.OnStopped(func(path string) { go machine.RecordingFileClosed(path) })

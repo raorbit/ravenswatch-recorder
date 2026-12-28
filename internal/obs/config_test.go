@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 func probeWith(names []string, err error) *EncoderProbe {
@@ -106,11 +106,11 @@ func TestGeneratesAndPersistsCredentialsIdempotently(t *testing.T) {
 	}
 }
 
-// Until the cut-over this was 4467, away from 0.1.x. An install that updates into this app has 4466
+// Until the cut-over this was 4467, away from 0.1.x. An install that updates into this app has 4486
 // in its settings and in its firewall rule, so the managed port has to be that one.
 func TestTheManagedPortIsTheOneAnUpdatedInstallAlreadyUses(t *testing.T) {
-	if settings.ManagedOBSPort != 4466 {
-		t.Fatalf("port = %d: an install that came from 0.1.x has 4466 in its settings and its firewall rule", settings.ManagedOBSPort)
+	if settings.ManagedOBSPort != 4486 {
+		t.Fatalf("port = %d: an install that came from 0.1.x has 4486 in its settings and its firewall rule", settings.ManagedOBSPort)
 	}
 }
 
@@ -124,7 +124,7 @@ func TestWritesTheWebsocketModuleConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg["server_enabled"] != true || cfg["auth_required"] != true ||
-		cfg["server_port"] != float64(4466) || cfg["server_password"] != f.settings.Get().OBSPassword {
+		cfg["server_port"] != float64(4486) || cfg["server_password"] != f.settings.Get().OBSPassword {
 		t.Fatalf("config = %v", cfg)
 	}
 }
@@ -213,7 +213,7 @@ func TestTheProfileNamesAMonitoringDeviceNoCaptureCanMatch(t *testing.T) {
 	f.configure(t)
 
 	wantContains(t, readFile(t, f.layout.ProfileIni()),
-		"MonitoringDeviceId=dotarec-no-monitoring", "MonitoringDeviceName=dotarec-no-monitoring")
+		"MonitoringDeviceId=ravenrec-no-monitoring", "MonitoringDeviceName=ravenrec-no-monitoring")
 }
 
 func TestWritesTheUsersVideoControlsIntoTheProfile(t *testing.T) {

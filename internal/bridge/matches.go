@@ -7,30 +7,27 @@ import (
 	"os"
 	"strings"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // matchJSON is the row as the renderer reads it (MatchSummary in frontend/src/api/client.ts). Every
 // nullable column is a pointer without omitempty, so the shape is stable and a NULL arrives as null.
 type matchJSON struct {
-	ID                  int64   `json:"id"`
-	DotaMatchID         *int64  `json:"dotaMatchId"`
-	RecordKind          string  `json:"recordKind"`
-	EnrichmentState     string  `json:"enrichmentState"`
-	Hero                *string `json:"hero"`
-	Kills               *int    `json:"kills"`
-	Deaths              *int    `json:"deaths"`
-	Assists             *int    `json:"assists"`
-	Gpm                 *int    `json:"gpm"`
-	Xpm                 *int    `json:"xpm"`
-	NetWorth            *int    `json:"netWorth"`
-	LastHits            *int    `json:"lastHits"`
-	Result              *string `json:"result"`
-	LobbyType           *int    `json:"lobbyType"`
-	GameMode            *int    `json:"gameMode"`
-	RankTier            *int    `json:"rankTier"`
-	MmrDelta            *int    `json:"mmrDelta"`
+	ID              int64   `json:"id"`
+	RunID           *int64  `json:"runId"`
+	RecordKind      string  `json:"recordKind"`
+	EnrichmentState string  `json:"enrichmentState"`
+	Hero            *string `json:"hero"`
+	// HeroName is the name in the settings, null for a hero nobody has named.
+	HeroName   *string `json:"heroName"`
+	HeroSlot   *int    `json:"heroSlot"`
+	Result     *string `json:"result"`
+	Difficulty *int    `json:"difficulty"`
+	// LevelName is the last chapter reached, for people.
+	LevelName           *string `json:"levelName"`
+	Chapter             *int    `json:"chapter"`
 	DurationS           *int    `json:"durationS"`
 	PlayedAt            *int64  `json:"playedAt"`
 	VideoPath           *string `json:"videoPath"`
@@ -41,25 +38,19 @@ type matchJSON struct {
 	RecordStartedWallMs *int64  `json:"recordStartedWallMs"`
 }
 
-func toMatchJSON(m store.Match) matchJSON {
+func (s *Server) toMatchJSON(m store.Match) matchJSON {
 	return matchJSON{
 		ID:                  m.ID,
-		DotaMatchID:         m.DotaMatchID,
+		RunID:               m.RunID,
 		RecordKind:          m.RecordKind,
 		EnrichmentState:     m.EnrichmentState,
 		Hero:                nullable(m.Hero),
-		Kills:               m.Kills,
-		Deaths:              m.Deaths,
-		Assists:             m.Assists,
-		Gpm:                 m.Gpm,
-		Xpm:                 m.Xpm,
-		NetWorth:            m.NetWorth,
-		LastHits:            m.LastHits,
+		HeroName:            nullable(s.settings.Get().HeroName(m.Hero)),
+		HeroSlot:            m.HeroSlot,
 		Result:              nullable(m.Result),
-		LobbyType:           m.LobbyType,
-		GameMode:            m.GameMode,
-		RankTier:            m.RankTier,
-		MmrDelta:            m.MmrDelta,
+		Difficulty:          m.Difficulty,
+		LevelName:           nullable(game.LevelName(m.Level)),
+		Chapter:             m.Chapter,
 		DurationS:           m.DurationS,
 		PlayedAt:            m.PlayedAt,
 		VideoPath:           nullable(m.VideoPath),
@@ -88,16 +79,12 @@ type pauseJSON struct {
 	EndWall   *int64 `json:"endWall"`
 }
 
-// bucketCounts always carries all eight keys, so the sidebar needs no null checks.
+// bucketCounts always carries every key, so the sidebar needs no null checks.
 type bucketCounts struct {
-	Ranked       int `json:"ranked"`
-	Unranked     int `json:"unranked"`
-	Turbo        int `json:"turbo"`
-	AbilityDraft int `json:"abilityDraft"`
-	Event        int `json:"event"`
-	Manual       int `json:"manual"`
-	Clips        int `json:"clips"`
-	Unsorted     int `json:"unsorted"`
+	Runs     int `json:"runs"`
+	Starred  int `json:"starred"`
+	Unsorted int `json:"unsorted"`
+	Clips    int `json:"clips"`
 }
 
 func (s *Server) registerMatchRoutes() {
@@ -124,7 +111,6 @@ func (s *Server) listMatches(w http.ResponseWriter, r *http.Request) error {
 	matches, err := s.store.FindMatches(r.Context(), store.MatchFilter{
 		Bucket: query.Get("bucket"),
 		Result: query.Get("result"),
-		Query:  query.Get("q"),
 		From:   from,
 		To:     to,
 	})
@@ -133,7 +119,7 @@ func (s *Server) listMatches(w http.ResponseWriter, r *http.Request) error {
 	}
 	body := make([]matchJSON, 0, len(matches))
 	for _, match := range matches {
-		body = append(body, toMatchJSON(match))
+		body = append(body, s.toMatchJSON(match))
 	}
 	return writeJSON(w, http.StatusOK, body)
 }
@@ -156,7 +142,7 @@ func (s *Server) getMatch(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, toMatchJSON(match))
+	return writeJSON(w, http.StatusOK, s.toMatchJSON(match))
 }
 
 func (s *Server) patchMatch(w http.ResponseWriter, r *http.Request) error {
@@ -182,7 +168,7 @@ func (s *Server) patchMatch(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, toMatchJSON(match))
+	return writeJSON(w, http.StatusOK, s.toMatchJSON(match))
 }
 
 // deleteMatch removes a recording and only the recording: clips have their own delete. Without clips
@@ -388,13 +374,9 @@ func (s *Server) getBucketCounts(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return writeJSON(w, http.StatusOK, bucketCounts{
-		Ranked:       counts["Ranked"],
-		Unranked:     counts["Unranked"],
-		Turbo:        counts["Turbo"],
-		AbilityDraft: counts["AbilityDraft"],
-		Event:        counts["Event"],
-		Manual:       counts["Manual"],
-		Clips:        clips,
-		Unsorted:     counts["Unsorted"],
+		Runs:     counts["Runs"],
+		Starred:  counts["Starred"],
+		Unsorted: counts["Unsorted"],
+		Clips:    clips,
 	})
 }

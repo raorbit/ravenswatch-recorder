@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // matchFields is every key of a row as the renderer reads it (MatchSummary in client.ts).
 var matchFields = []string{
-	"id", "dotaMatchId", "recordKind", "enrichmentState", "hero", "kills", "deaths", "assists", "gpm",
-	"xpm", "netWorth", "lastHits", "result", "lobbyType", "gameMode", "rankTier", "mmrDelta", "durationS",
+	"id", "runId", "recordKind", "enrichmentState", "hero", "heroName", "heroSlot",
+	"result", "difficulty", "levelName", "chapter", "durationS",
 	"playedAt", "videoPath", "thumbPath", "fileSizeBytes", "starred", "createdAt", "recordStartedWallMs",
 }
 
@@ -90,21 +90,15 @@ func matchIsGone(t *testing.T, f *fixture, id int64) bool {
 func TestAMatchRowHasTheRendererShape(t *testing.T) {
 	f := newFixture(t)
 	id := f.insertMatch(store.NewMatch{
-		DotaMatchID:         ptr(int64(7_894)),
+		RunID:               ptr(int64(7_894)),
 		RecordKind:          "match",
 		EnrichmentState:     "enriched",
-		Hero:                "rubick",
-		Kills:               ptr(5),
-		Deaths:              ptr(2),
-		Assists:             ptr(12),
-		Gpm:                 ptr(412),
-		Xpm:                 ptr(588),
-		NetWorth:            ptr(11_000),
-		LastHits:            ptr(129),
+		Hero:                "20fc95f8c0bc284cb897a304d43756b3",
+		HeroSlot:            ptr(6),
 		Result:              "win",
-		LobbyType:           ptr(7),
-		GameMode:            ptr(22),
-		RankTier:            ptr(54),
+		Difficulty:          ptr(3),
+		Level:               "Map_Storm_Island_LiveOps_Update5",
+		Chapter:             ptr(2),
 		DurationS:           ptr(2_344),
 		PlayedAt:            ptr(int64(1_719_000_000_000)),
 		VideoPath:           "D:/vods/rubick.mp4",
@@ -123,6 +117,9 @@ func TestAMatchRowHasTheRendererShape(t *testing.T) {
 	wantMatchFields(t, row)
 	if got := string(row["id"]); got != strconv.FormatInt(id, 10) {
 		t.Fatalf("id = %s, want the integer %d", got, id)
+	}
+	if string(row["heroName"]) != `"Geppetto"` || string(row["levelName"]) != `"Storm Island"` {
+		t.Fatalf("hero %s, level %s", row["heroName"], row["levelName"])
 	}
 	if got := string(row["playedAt"]); got != "1719000000000" {
 		t.Fatalf("playedAt = %s, want the integer 1719000000000", got)
@@ -148,7 +145,7 @@ func TestDeletingAMatchWithoutClipsRemovesTheRowItsFilesAndItsMarkers(t *testing
 	vod := f.storedFile("match.mp4", 3)
 	thumb := f.storedFile("match.jpg", 2)
 	id := f.insertMatch(store.NewMatch{VideoPath: vod, ThumbPath: thumb})
-	if _, err := f.db.InsertMarker(context.Background(), id, "death", 12.5, nil, "died", "gsi"); err != nil {
+	if _, err := f.db.InsertMarker(context.Background(), id, "death", 12.5, nil, "died", "log"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -177,7 +174,7 @@ func TestDeletingAMatchWithClipsRemovesOnlyTheRecording(t *testing.T) {
 	vod := f.storedFile("match.mp4", 3)
 	thumb := f.storedFile("match.jpg", 2)
 	id := f.insertMatch(store.NewMatch{VideoPath: vod, ThumbPath: thumb, FileSizeBytes: ptr(int64(3))})
-	if _, err := f.db.InsertMarker(ctx, id, "death", 12.5, nil, "died", "gsi"); err != nil {
+	if _, err := f.db.InsertMarker(ctx, id, "death", 12.5, nil, "died", "log"); err != nil {
 		t.Fatal(err)
 	}
 	clipVod := f.storedFile("clip.mp4", 3)

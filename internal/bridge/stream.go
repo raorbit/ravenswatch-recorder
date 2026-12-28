@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/raorbit/dota-recorder-go/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
 )
 
 // maxStreamChunk caps one ranged response. A <video> seek asks for "bytes=N-", and answering that

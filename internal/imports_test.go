@@ -14,10 +14,10 @@ import (
 
 const (
 	wailsModule = "github.com/wailsapp/wails"
-	shellImport = "github.com/raorbit/dota-recorder-go/internal/shell"
+	shellImport = "github.com/raorbit/ravenswatch-recorder/internal/shell"
 )
 
-// Only cmd/dotarec and internal/shell may import Wails, and only cmd/dotarec may import the shell.
+// Only cmd/ravenrec and internal/shell may import Wails, and only cmd/ravenrec may import the shell.
 // If the core kept away from Wails, the window can move into a child process without touching it.
 func TestOnlyTheShellImportsWails(t *testing.T) {
 	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
@@ -43,7 +43,7 @@ func TestOnlyTheShellImportsWails(t *testing.T) {
 				return err
 			}
 			if strings.HasPrefix(imported, wailsModule) || imported == shellImport {
-				t.Errorf("%s imports %s; only cmd/dotarec and internal/shell may depend on the desktop layer", path, imported)
+				t.Errorf("%s imports %s; only cmd/ravenrec and internal/shell may depend on the desktop layer", path, imported)
 			}
 		}
 		return nil

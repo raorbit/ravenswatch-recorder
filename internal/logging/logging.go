@@ -12,15 +12,15 @@ import (
 )
 
 const (
-	fileName = "dotarec.log"
+	fileName = "ravenrec.log"
 
 	// crashFileName takes what the Go runtime prints when the process dies of a panic nothing
 	// recovered or of a fatal error. A windowsgui build has no stderr, so without it a crash would
 	// only show as a log that stops.
-	crashFileName = "dotarec-crash.log"
+	crashFileName = "ravenrec-crash.log"
 	// lastCrashFileName keeps the trace a crashed run left, moved aside at the next start. Each run
 	// writes at most one trace, since it ends the process, so the two files never hold more than two.
-	lastCrashFileName = "dotarec-crash.last.log"
+	lastCrashFileName = "ravenrec-crash.last.log"
 
 	// One 10 MB file plus one rotated backup, so the log can never pass 20 MB on disk.
 	maxFileMB  = 10

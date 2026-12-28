@@ -5,25 +5,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
-
-const drowRanger = "npc_dota_hero_drow_ranger"
 
 func (f *fixture) start() {
 	f.t.Helper()
-	f.machine.OnFrame(frame().state(inProgress).hero(drowRanger).wall(0).build())
+	f.machine.OnFrame(frame().wall(0).build())
 	f.wantState(StateRecording)
 }
 
 func (f *fixture) playingAt(paused bool, wall int64) {
-	f.machine.OnFrame(frame().state(inProgress).hero(drowRanger).paused(paused).wall(wall).build())
+	f.machine.OnFrame(frame().paused(paused).wall(wall).build())
 }
 
 func (f *fixture) finalizeAndGetRow() store.Match {
 	f.t.Helper()
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 	f.wantState(StateIdle)
 	rows := f.matches()
 	if len(rows) != 1 {
@@ -102,7 +101,7 @@ func TestForceFinalizeIsIdempotent(t *testing.T) {
 // that opens paused would otherwise lose its leading span.
 func TestARecordingThatStartsPausedOpensALeadingSpan(t *testing.T) {
 	f := newFixture(t)
-	f.machine.OnFrame(frame().state(inProgress).hero(drowRanger).paused(true).wall(1000).build())
+	f.machine.OnFrame(frame().paused(true).wall(1000).build())
 	f.wantState(StateRecording)
 	f.playingAt(false, 2000)
 
@@ -115,34 +114,23 @@ func TestARecordingThatStartsPausedOpensALeadingSpan(t *testing.T) {
 
 func TestARecordingThatStartsPausedJournalsTheLeadingPause(t *testing.T) {
 	f := newFixture(t)
-	f.machine.OnFrame(frame().state(inProgress).hero(drowRanger).paused(true).wall(1000).build())
+	f.machine.OnFrame(frame().paused(true).wall(1000).build())
 
 	events := f.events_(f.machine.session.surrogateID)
 
-	if len(events) != 1 || events[0].Type != "pause_open" || events[0].WallMs != 1000 {
+	if len(events) != 2 || events[0].Type != "pause_open" || events[0].WallMs != 1000 {
 		t.Fatalf("events = %+v", events)
-	}
-}
-
-func TestAnArmStatePausedFrameDoesNotSeedALeadingSpan(t *testing.T) {
-	f := newFixture(t)
-	f.machine.OnFrame(frame().state(heroSelection).noHero().activity("").paused(true).wall(500).build())
-	f.wantState(StateRecording)
-	f.playingAt(false, 1000)
-
-	if spans := f.pauses(f.finalizeAndGetRow().ID); len(spans) != 0 {
-		t.Fatalf("spans = %+v", spans)
 	}
 }
 
 // A pause insert failing mid-finalize must roll back the whole unit of work.
 func TestAChildWriteFailureRollsBackTheMatchRow(t *testing.T) {
 	f := newFixture(t)
-	f.machine.OnFrame(frame().state(inProgress).hero(drowRanger).wall(0).build())
-	f.machine.OnFrame(frame().state(inProgress).hero(drowRanger).paused(true).wall(1000).build())
+	f.machine.OnFrame(frame().wall(0).build())
+	f.machine.OnFrame(frame().paused(true).wall(1000).build())
 	f.failWrites("pauses")
 
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	f.wantState(StateIdle)
 	if rows := f.matches(); len(rows) != 0 {
@@ -181,7 +169,7 @@ func TestAWatchdogFinalizeUnderSystemClockStillWorks(t *testing.T) {
 	f := newFixture(t)
 	var nanos atomic.Int64
 	machine := f.newMachine(clock.New(nanos.Load, func() int64 { return time.Now().UnixMilli() }))
-	machine.OnFrame(frame().state(inProgress).hero(drowRanger).build())
+	machine.OnFrame(frame().build())
 	nanos.Store(2_000_000_000)
 
 	machine.ForceFinalize()
@@ -189,5 +177,16 @@ func TestAWatchdogFinalizeUnderSystemClockStillWorks(t *testing.T) {
 	rows := f.matches()
 	if len(rows) != 1 || *rows[0].DurationS != 2 {
 		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestAPausedLoadingFrameDoesNotSeedALeadingSpan(t *testing.T) {
+	f := newFixture(t)
+	f.machine.OnFrame(frame().state(game.StateLoading).paused(true).wall(500).build())
+	f.wantState(StateRecording)
+	f.playingAt(false, 1000)
+
+	if spans := f.pauses(f.finalizeAndGetRow().ID); len(spans) != 0 {
+		t.Fatalf("spans = %+v", spans)
 	}
 }

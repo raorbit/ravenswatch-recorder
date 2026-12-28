@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
 )
 
 type statusHeartbeat struct {
@@ -50,8 +50,8 @@ func TestTheSnapshotReadsEverySource(t *testing.T) {
 
 	got := sources.Snapshot()
 
-	if !got.GSI.Connected || got.GSI.LastFrameAgoMs == nil || *got.GSI.LastFrameAgoMs != 120 {
-		t.Fatalf("gsi = %+v", got.GSI)
+	if !got.Game.Connected || got.Game.LastFrameAgoMs == nil || *got.Game.LastFrameAgoMs != 120 {
+		t.Fatalf("game = %+v", got.Game)
 	}
 	want := OBSStatus{Connected: true, SceneActive: true, Recording: true, CaptureBlack: true, Wanted: true}
 	if got.OBS != want {
@@ -66,8 +66,8 @@ func TestTheSnapshotReadsEverySource(t *testing.T) {
 func TestTheFrameAgeIsNullUntilTheFirstFrame(t *testing.T) {
 	got := statusSources().Snapshot()
 
-	if got.GSI.Connected || got.GSI.LastFrameAgoMs != nil {
-		t.Fatalf("gsi = %+v, want disconnected with no frame age", got.GSI)
+	if got.Game.Connected || got.Game.LastFrameAgoMs != nil {
+		t.Fatalf("game = %+v, want disconnected with no frame age", got.Game)
 	}
 }
 
@@ -120,7 +120,7 @@ func TestTheSnapshotShapeIsStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"gsi":{"connected":false,"lastFrameAgoMs":null},` +
+	want := `{"game":{"connected":false,"lastFrameAgoMs":null},` +
 		`"obs":{"connected":false,"sceneActive":false,"recording":false,"captureBlack":false,"wanted":false},` +
 		`"fsm":{"state":"IDLE","activeMatchId":null},` +
 		`"storage":{"lowDisk":null},` +
@@ -149,16 +149,16 @@ func TestTheSnapshotListsThePendingDeletes(t *testing.T) {
 func TestStatusRouteReturnsTheSameSnapshotTheSocketSends(t *testing.T) {
 	f := newFixture(t)
 	f.status.Store(&StatusSnapshot{
-		GSI: GSIStatus{Connected: true, LastFrameAgoMs: ptr(int64(40))},
-		OBS: OBSStatus{Connected: true, Wanted: true},
-		FSM: FSMStatus{State: "ARMED"},
+		Game: GameStatus{Connected: true, LastFrameAgoMs: ptr(int64(40))},
+		OBS:  OBSStatus{Connected: true, Wanted: true},
+		FSM:  FSMStatus{State: "ARMED"},
 	})
 
 	rec := f.get("/status")
 
 	wantStatus(t, rec, http.StatusOK)
 	got := decode[StatusSnapshot](t, rec)
-	if !got.GSI.Connected || got.GSI.LastFrameAgoMs == nil || *got.GSI.LastFrameAgoMs != 40 || !got.OBS.Wanted || got.FSM.State != "ARMED" {
+	if !got.Game.Connected || got.Game.LastFrameAgoMs == nil || *got.Game.LastFrameAgoMs != 40 || !got.OBS.Wanted || got.FSM.State != "ARMED" {
 		t.Fatalf("status = %+v", got)
 	}
 }

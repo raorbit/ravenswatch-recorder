@@ -15,13 +15,13 @@ const (
 	blackCheckDelay = 8 * time.Second
 
 	// blackLumaThreshold is the mean luminance (0 to 255) below which the capture counts as black. It's
-	// deliberately low: an unhooked capture is uniform zero, while a live Dota frame, even at night,
+	// deliberately low: an unhooked capture is uniform zero, while a live game frame, even at night,
 	// keeps a bright HUD and minimap.
 	blackLumaThreshold = 3.0
 
 	blackSampleWidth  = 320
 	blackSampleHeight = 180
-	blackTempPrefix   = "dotarec-blackcheck-"
+	blackTempPrefix   = "ravenrec-blackcheck-"
 )
 
 // statusPublisher pushes a fresh status frame to the UI. The status WebSocket arrives in M2.
@@ -30,7 +30,7 @@ type statusPublisher interface {
 }
 
 // BlackFrameGuard catches a black game capture shortly after a recording starts. A capture that fails
-// to hook Dota records a full match of pure black at a normal file size, so nothing downstream would
+// to hook the game records a full run of pure black at a normal file size, so nothing downstream would
 // notice. It only detects: it never touches the recording, and any sampling failure counts as unknown.
 type BlackFrameGuard struct {
 	health     *Health
@@ -83,7 +83,7 @@ func (g *BlackFrameGuard) runCheck() {
 	}
 	if luma < blackLumaThreshold {
 		g.health.SetCaptureBlack(true)
-		g.log.Warn("obs: capture appears black: the Dota window is not being captured, so this recording will be a black screen",
+		g.log.Warn("obs: capture appears black: the game's window is not being captured, so this recording will be a black screen",
 			"mean_luma", fmt.Sprintf("%.2f", luma), "threshold", blackLumaThreshold)
 		if g.publisher != nil {
 			g.publisher.PublishStatus()

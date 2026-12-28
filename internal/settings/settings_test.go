@@ -62,32 +62,26 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
-func TestFreshStoreHasBlankGSIAuthToken(t *testing.T) {
-	if got := load(t, t.TempDir()).Get().GSIAuthToken; got != "" {
-		t.Fatalf("token = %q", got)
-	}
-}
-
-func TestGSIAuthTokenSurvivesUpdateAndReload(t *testing.T) {
+func TestAPasswordSurvivesUpdateAndReload(t *testing.T) {
 	dir := t.TempDir()
 	store := load(t, dir)
-	update(t, store, func(s *Settings) { s.GSIAuthToken = "tok-abc123" })
+	update(t, store, func(s *Settings) { s.OBSPassword = "tok-abc123" })
 
-	if got := store.Get().GSIAuthToken; got != "tok-abc123" {
+	if got := store.Get().OBSPassword; got != "tok-abc123" {
 		t.Fatalf("in memory: %q", got)
 	}
-	if got := load(t, dir).Get().GSIAuthToken; got != "tok-abc123" {
+	if got := load(t, dir).Get().OBSPassword; got != "tok-abc123" {
 		t.Fatalf("after reload: %q", got)
 	}
 }
 
 func TestUnrelatedUpdateDoesNotWipeAPreviouslySetToken(t *testing.T) {
 	store := load(t, t.TempDir())
-	update(t, store, func(s *Settings) { s.GSIAuthToken = "keep-me" })
+	update(t, store, func(s *Settings) { s.OBSPassword = "keep-me" })
 	update(t, store, func(s *Settings) { s.Resolution = "2560x1440" })
 
 	got := store.Get()
-	if got.GSIAuthToken != "keep-me" || got.Resolution != "2560x1440" {
+	if got.OBSPassword != "keep-me" || got.Resolution != "2560x1440" {
 		t.Fatalf("settings = %+v", got)
 	}
 }
@@ -113,20 +107,6 @@ func TestVideoControlsSurviveUpdateAndReload(t *testing.T) {
 		if got.FPS != 60 || got.Quality != "HQ" || got.Format != "mkv" {
 			t.Fatalf("settings = %+v", got)
 		}
-	}
-}
-
-func TestRecordDemoMatchesDefaultsOffAndSurvivesUpdateAndReload(t *testing.T) {
-	dir := t.TempDir()
-	store := load(t, dir)
-	if store.Get().RecordDemoMatches {
-		t.Fatal("demo recording must default off")
-	}
-	update(t, store, func(s *Settings) { s.RecordDemoMatches = true })
-	update(t, store, func(s *Settings) { s.Resolution = "1280x720" })
-
-	if !store.Get().RecordDemoMatches || !load(t, dir).Get().RecordDemoMatches {
-		t.Fatal("the setting was lost")
 	}
 }
 
@@ -156,16 +136,7 @@ func TestBlankVideoDirFallsBackToTheDefault(t *testing.T) {
 	}
 }
 
-func TestLoadBackfillsClipPadding(t *testing.T) {
-	dir := t.TempDir()
-	writeSettings(t, dir, `{"clipPaddingSeconds":0}`)
-
-	if got := load(t, dir).Get().ClipPaddingSeconds; got != 8 {
-		t.Fatalf("clip padding = %d", got)
-	}
-}
-
-func TestFreshStoreSeedsDotaOnPlusTwoBuiltinRowsOff(t *testing.T) {
+func TestFreshStoreSeedsTheGameOnPlusTwoBuiltinRowsOff(t *testing.T) {
 	store := load(t, t.TempDir())
 
 	sources := store.Get().AudioSources
@@ -173,7 +144,7 @@ func TestFreshStoreSeedsDotaOnPlusTwoBuiltinRowsOff(t *testing.T) {
 		t.Fatalf("sources = %+v", sources)
 	}
 	game := sources[0]
-	if game.Kind != "application" || game.Target != "::dota2.exe" || game.Volume != 100 || game.Muted || game.ID == "" {
+	if game.Kind != "application" || game.Target != "::Ravenswatch.exe" || game.Volume != 100 || game.Muted || game.ID == "" {
 		t.Fatalf("game = %+v", game)
 	}
 	if mic := byID(t, store, BuiltinMicrophoneID); mic.Kind != "input" || !mic.Muted {
@@ -186,14 +157,14 @@ func TestFreshStoreSeedsDotaOnPlusTwoBuiltinRowsOff(t *testing.T) {
 
 func TestLoadBackfillsBuiltinRowsForAnExistingListPreservingTheUsersApps(t *testing.T) {
 	dir := t.TempDir()
-	writeSettings(t, dir, `{"audioSources":[{"id":"dota-1","kind":"application","target":"::dota2.exe","label":"Dota 2","volume":100,"muted":false}]}`)
+	writeSettings(t, dir, `{"audioSources":[{"id":"game-1","kind":"application","target":"::Ravenswatch.exe","label":"Ravenswatch","volume":100,"muted":false}]}`)
 
 	store := load(t, dir)
 
 	if got := len(store.Get().AudioSources); got != 3 {
 		t.Fatalf("sources = %d", got)
 	}
-	if got := byID(t, store, "dota-1").Target; got != "::dota2.exe" {
+	if got := byID(t, store, "game-1").Target; got != "::Ravenswatch.exe" {
 		t.Fatalf("target = %q", got)
 	}
 	if !byID(t, store, BuiltinMicrophoneID).Muted || !byID(t, store, BuiltinDesktopID).Muted {
@@ -291,16 +262,14 @@ func TestSaveWritesOneDeepBackupOfThePreviousVersion(t *testing.T) {
 func TestLoadRecoversFromBackupWhenPrimaryIsCorrupt(t *testing.T) {
 	dir := t.TempDir()
 	store := load(t, dir)
-	account := int64(96828122)
 	update(t, store, func(s *Settings) {
-		s.GSIAuthToken = "secret-token"
-		s.AccountID = &account
+		s.OBSPassword = "secret-token"
 	})
 	update(t, store, func(s *Settings) { s.Resolution = "1280x720" })
 	writeSettings(t, dir, "{ this is not valid json")
 
 	got := load(t, dir).Get()
-	if got.GSIAuthToken != "secret-token" || got.AccountID == nil || *got.AccountID != account {
+	if got.OBSPassword != "secret-token" {
 		t.Fatalf("settings = %+v", got)
 	}
 }
@@ -310,13 +279,13 @@ func TestLoadRecoversFromBackupWhenPrimaryIsCorrupt(t *testing.T) {
 func TestBackupRecoveryRewritesThePrimarySoTheNextSaveCannotPoisonTheBackup(t *testing.T) {
 	dir := t.TempDir()
 	store := load(t, dir)
-	update(t, store, func(s *Settings) { s.GSIAuthToken = "secret-token" })
+	update(t, store, func(s *Settings) { s.OBSPassword = "secret-token" })
 	update(t, store, func(s *Settings) { s.Resolution = "1280x720" })
 	writeSettings(t, dir, "{ this is not valid json")
 
 	reloaded := load(t, dir)
 
-	if got := reloaded.Get().GSIAuthToken; got != "secret-token" {
+	if got := reloaded.Get().OBSPassword; got != "secret-token" {
 		t.Fatalf("token = %q", got)
 	}
 	if got := read(t, filepath.Join(dir, fileName)); !strings.Contains(got, "secret-token") {
@@ -418,31 +387,27 @@ func TestReadOnlyFoldersSurviveASaveAndStartEmpty(t *testing.T) {
 	}
 }
 
-// legacyKeys are the keys 0.1.x declares: its SettingsStore.Settings fields, and the components of
-// its AudioSource and StorageLocation records. Its plain ObjectMapper fails on any other key, and a
-// settings.json it can't read has it start over from its defaults, so a rollback after cut-over must
-// find nothing else in the file.
-var legacyKeys = map[string][]string{
+// declaredKeys are the keys a saved file holds.
+var declaredKeys = map[string][]string{
 	"settings": {
 		"resolution", "encoder", "fps", "quality", "format", "retentionCapGb", "storageLocations",
 		"obsHost", "obsPort", "obsPassword", "videoDir", "previousVideoDirs", "previousArchiveDirs",
-		"accountId", "opendotaApiKey", "gsiAuthToken", "audioSources", "autoClipOnRampage",
-		"clipPaddingSeconds", "recordDemoMatches",
+		"gameDir", "markerHotkey", "heroNames", "audioSources",
 	},
 	"audioSources":     {"id", "kind", "target", "label", "volume", "muted"},
 	"storageLocations": {"id", "path", "capGb"},
 }
 
-func requireOnlyLegacyKeys(t *testing.T, what string, object map[string]json.RawMessage) {
+func requireOnlyDeclaredKeys(t *testing.T, what string, object map[string]json.RawMessage) {
 	t.Helper()
 	for key := range object {
-		if !slices.Contains(legacyKeys[what], key) {
-			t.Errorf("%s has %q, which 0.1.x doesn't declare and would refuse the whole file over", what, key)
+		if !slices.Contains(declaredKeys[what], key) {
+			t.Errorf("%s has %q, which isn't declared", what, key)
 		}
 	}
 }
 
-func requireOnlyLegacyKeysInFile(t *testing.T, path string) {
+func requireOnlyDeclaredKeysInFile(t *testing.T, path string) {
 	t.Helper()
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -452,7 +417,7 @@ func requireOnlyLegacyKeysInFile(t *testing.T, path string) {
 	if err := json.Unmarshal(content, &saved); err != nil {
 		t.Fatal(err)
 	}
-	requireOnlyLegacyKeys(t, "settings", saved)
+	requireOnlyDeclaredKeys(t, "settings", saved)
 	for _, list := range []string{"audioSources", "storageLocations"} {
 		var elements []map[string]json.RawMessage
 		if err := json.Unmarshal(saved[list], &elements); err != nil {
@@ -462,24 +427,24 @@ func requireOnlyLegacyKeysInFile(t *testing.T, path string) {
 			t.Fatalf("%s is empty, so its keys went unchecked", list)
 		}
 		for _, element := range elements {
-			requireOnlyLegacyKeys(t, list, element)
+			requireOnlyDeclaredKeys(t, list, element)
 		}
 	}
 }
 
-func TestASavedFileHoldsOnlyKeysThatZeroOneXDeclares(t *testing.T) {
+func TestASavedFileHoldsOnlyTheDeclaredKeys(t *testing.T) {
 	dir := t.TempDir()
 	store := load(t, dir)
 	// An archive, so its element keys are checked too.
 	update(t, store, func(s *Settings) {
 		s.StorageLocations = []StorageLocation{{ID: "a", Path: `D:\archive`, CapGB: 500}}
 	})
-	requireOnlyLegacyKeysInFile(t, filepath.Join(dir, fileName))
+	requireOnlyDeclaredKeysInFile(t, filepath.Join(dir, fileName))
 
 	// Clearing the read-only folders, as the cut-over does, leaves no key behind either.
 	update(t, store, func(s *Settings) { s.ReadOnlyDirs = []string{`D:\old-library`} })
 	update(t, store, func(s *Settings) { s.ReadOnlyDirs = []string{} })
-	requireOnlyLegacyKeysInFile(t, filepath.Join(dir, fileName))
+	requireOnlyDeclaredKeysInFile(t, filepath.Join(dir, fileName))
 }
 
 // sameJSON reports whether two JSON texts hold the same value, whatever their spacing and escapes.
@@ -509,7 +474,7 @@ func TestKeysThisBuildHasNoSettingForAreWrittenBack(t *testing.T) {
 	writeSettings(t, dir, `{
 		"retentionCapGb": 400,
 		"zoomOnKills": `+unknown["zoomOnKills"]+`,
-		"gsiAuthToken": "tok-1",
+		"obsPassword": "tok-1",
 		"anotherVersionsSetting": `+unknown["anotherVersionsSetting"]+`,
 		"hotkey": `+unknown["hotkey"]+`
 	}`)
@@ -527,8 +492,8 @@ func TestKeysThisBuildHasNoSettingForAreWrittenBack(t *testing.T) {
 				t.Errorf("%s: %s = %s, want %s", when, name, got, want)
 			}
 		}
-		if len(saved) != len(legacyKeys["settings"])+len(unknown) {
-			t.Errorf("%s: the file holds %d keys, want the %d settings and these %d", when, len(saved), len(legacyKeys["settings"]), len(unknown))
+		if len(saved) != len(declaredKeys["settings"])+len(unknown) {
+			t.Errorf("%s: the file holds %d keys, want the %d settings and these %d", when, len(saved), len(declaredKeys["settings"]), len(unknown))
 		}
 	}
 	store := load(t, dir)
@@ -539,7 +504,7 @@ func TestKeysThisBuildHasNoSettingForAreWrittenBack(t *testing.T) {
 	// The second save works from the copy the first one made of the settings.
 	update(t, store, func(s *Settings) { s.RetentionCapGB = 300 })
 	requireKept("after a second save")
-	if got := store.Get(); got.RetentionCapGB != 300 || got.Resolution != "1280x720" || got.GSIAuthToken != "tok-1" {
+	if got := store.Get(); got.RetentionCapGB != 300 || got.Resolution != "1280x720" || got.OBSPassword != "tok-1" {
 		t.Errorf("the settings themselves are %+v", got)
 	}
 
@@ -561,7 +526,7 @@ func TestAFileWithNoKeysOfAnotherVersionIsWrittenAsItAlwaysWas(t *testing.T) {
 	store := load(t, dir)
 	update(t, store, func(s *Settings) {
 		s.StorageLocations = []StorageLocation{{ID: "a", Path: `D:\archive <1> & 2`, CapGB: 500}}
-		s.OpenDotaAPIKey = "key"
+		s.GameDir = "D:/games"
 	})
 
 	want, err := json.MarshalIndent(store.Get(), "", "  ")
@@ -593,11 +558,11 @@ func capturedLog() (*slog.Logger, *strings.Builder) {
 // file when that one held another type.
 func TestAKeyThatOnlyDiffersFromASettingInCaseIsIgnored(t *testing.T) {
 	cases := map[string]struct{ content, setting string }{
-		"a number after the real key": {`{"retentionCapGb": 400, "retentionCapGB": 40, "gsiAuthToken": "tok-1"}`, "retentionCapGb"},
-		"a quoted one after it":       {`{"retentionCapGb": 400, "retentionCapGB": "40", "gsiAuthToken": "tok-1"}`, "retentionCapGb"},
-		"one before it":               {`{"RETENTIONCAPGB": 2000, "retentionCapGb": 400, "gsiAuthToken": "tok-1"}`, "retentionCapGb"},
+		"a number after the real key": {`{"retentionCapGb": 400, "retentionCapGB": 40, "obsPassword": "tok-1"}`, "retentionCapGb"},
+		"a quoted one after it":       {`{"retentionCapGb": 400, "retentionCapGB": "40", "obsPassword": "tok-1"}`, "retentionCapGb"},
+		"one before it":               {`{"RETENTIONCAPGB": 2000, "retentionCapGb": 400, "obsPassword": "tok-1"}`, "retentionCapGb"},
 		// Go folds the long s onto s, as Java's equalsIgnoreCase does.
-		"a long s": {`{"retentionCapGb": 400, "gsiAuthToken": "tok-1", "gſiAuthToken": "tok-2000"}`, "gsiAuthToken"},
+		"a long s": {`{"retentionCapGb": 400, "obsPassword": "tok-1", "obſPassword": "tok-2000"}`, "obsPassword"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -610,8 +575,8 @@ func TestAKeyThatOnlyDiffersFromASettingInCaseIsIgnored(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := store.Get(); got.RetentionCapGB != 400 || got.GSIAuthToken != "tok-1" {
-				t.Fatalf("cap = %d GB and token %q, want 0.1.x's 400 and the token", got.RetentionCapGB, got.GSIAuthToken)
+			if got := store.Get(); got.RetentionCapGB != 400 || got.OBSPassword != "tok-1" {
+				t.Fatalf("cap = %d GB and token %q, want 0.1.x's 400 and the token", got.RetentionCapGB, got.OBSPassword)
 			}
 			if !strings.Contains(logged.String(), "level=WARN") || !strings.Contains(logged.String(), "setting="+c.setting) {
 				t.Errorf("the ignored key wasn't logged: %s", logged)
@@ -631,7 +596,7 @@ func TestAKeyThatOnlyDiffersFromASettingInCaseIsIgnored(t *testing.T) {
 			if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, fileName))), &saved); err != nil {
 				t.Fatal(err)
 			}
-			if string(saved["retentionCapGb"]) != "400" || len(saved) != len(legacyKeys["settings"]) {
+			if string(saved["retentionCapGb"]) != "400" || len(saved) != len(declaredKeys["settings"]) {
 				t.Errorf("saved = %v, want the declared keys alone, the cap at 400", saved)
 			}
 		})
@@ -644,20 +609,18 @@ func TestNumbersAreReadAsJacksonReadsThem(t *testing.T) {
 	dir := t.TempDir()
 	writeSettings(t, dir, `{
 		"retentionCapGb": 400.0,
-		"accountId": " 96828122 ",
-		"clipPaddingSeconds": 1e1,
+		"obsPort": " 4500 ",
 		"fps": 59.9,
 		"storageLocations": [{"id": "a", "path": "D:/archive", "capGb": "500"}, {"id": "b", "path": "E:/more", "capGb": 3e2}],
-		"audioSources": [{"id": "x", "kind": "application", "target": "::dota2.exe", "label": "Dota 2", "volume": "80"}]
+		"audioSources": [{"id": "x", "kind": "application", "target": "::Ravenswatch.exe", "label": "Ravenswatch", "volume": "80"}]
 	}`)
 	writeBackup(t, dir, `{"retentionCapGb": 7}`)
 
 	store := load(t, dir)
 
 	got := store.Get()
-	if got.RetentionCapGB != 400 || got.AccountID == nil || *got.AccountID != 96828122 || got.ClipPaddingSeconds != 10 || got.FPS != 59 {
-		t.Errorf("cap %d GB, account %v, clip padding %d, fps %d, want 400, 96828122, 10 and 59 cut from 59.9",
-			got.RetentionCapGB, got.AccountID, got.ClipPaddingSeconds, got.FPS)
+	if got.RetentionCapGB != 400 || got.OBSPort != 4500 || got.FPS != 59 {
+		t.Errorf("cap %d GB, port %d, fps %d, want 400, 4500 and 59 cut from 59.9", got.RetentionCapGB, got.OBSPort, got.FPS)
 	}
 	want := []StorageLocation{{ID: "a", Path: "D:/archive", CapGB: 500}, {ID: "b", Path: "E:/more", CapGB: 300}}
 	if !slices.Equal(got.StorageLocations, want) {
@@ -714,7 +677,7 @@ func TestAValueThatDoesntFitMakesTheFileUnreadable(t *testing.T) {
 		"a word in an archive drive":  {`{"retentionCapGb": 400, "storageLocations": [{"id": "a", "path": "D:/a", "capGb": "lots"}]}`, "storageLocations[0].capGb"},
 		"an object for a list":        {`{"retentionCapGb": 400, "audioSources": {"id": "not a list"}}`, "audioSources"},
 		"a quoted fraction":           {`{"retentionCapGb": "400.5"}`, "retentionCapGb"},
-		"a list for a switch":         {`{"retentionCapGb": 400, "autoClipOnRampage": [true]}`, "autoClipOnRampage"},
+		"a list for a word":           {`{"retentionCapGb": 400, "markerHotkey": [true]}`, "markerHotkey"},
 		"a number too large to count": {`{"retentionCapGb": 1e40}`, "retentionCapGb"},
 	}
 	for name, c := range cases {
@@ -723,7 +686,7 @@ func TestAValueThatDoesntFitMakesTheFileUnreadable(t *testing.T) {
 				dir := t.TempDir()
 				writeSettings(t, dir, c.content)
 				if backup {
-					writeBackup(t, dir, `{"retentionCapGb": 300, "gsiAuthToken": "tok-1", "storageLocations": [{"id": "b", "path": "E:/b", "capGb": 90}]}`)
+					writeBackup(t, dir, `{"retentionCapGb": 300, "obsPassword": "tok-1", "storageLocations": [{"id": "b", "path": "E:/b", "capGb": 90}]}`)
 				}
 				logger, logged := capturedLog()
 
@@ -734,8 +697,8 @@ func TestAValueThatDoesntFitMakesTheFileUnreadable(t *testing.T) {
 				}
 				got := store.Get()
 				switch {
-				case backup && (got.RetentionCapGB != 300 || got.GSIAuthToken != "tok-1" || len(got.StorageLocations) != 1):
-					t.Errorf("cap %d GB, token %q, archives %v, want the backup's", got.RetentionCapGB, got.GSIAuthToken, got.StorageLocations)
+				case backup && (got.RetentionCapGB != 300 || got.OBSPassword != "tok-1" || len(got.StorageLocations) != 1):
+					t.Errorf("cap %d GB, token %q, archives %v, want the backup's", got.RetentionCapGB, got.OBSPassword, got.StorageLocations)
 				case !backup && (got.RetentionCapGB != 50 || len(got.StorageLocations) != 0):
 					t.Errorf("cap %d GB, archives %v, want the defaults with no backup to read", got.RetentionCapGB, got.StorageLocations)
 				}
@@ -777,5 +740,49 @@ func TestCapBytesSaturatesInsteadOfWrapping(t *testing.T) {
 		if got := CapBytes(capGB); got != want {
 			t.Errorf("CapBytes(%d) = %d, want %d", capGB, got, want)
 		}
+	}
+}
+
+func TestHeroNamesSurviveAndTheKnownOnesNeedNoSetting(t *testing.T) {
+	const geppetto, other = "20fc95f8c0bc284cb897a304d43756b3", "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+	dir := t.TempDir()
+	store := load(t, dir)
+	if got := store.Get(); got.HeroName(geppetto) != "Geppetto" || got.HeroName(other) != "" {
+		t.Fatalf("names on a fresh install: %q, %q", got.HeroName(geppetto), got.HeroName(other))
+	}
+	before := store.Get()
+	update(t, store, func(s *Settings) {
+		s.SetHeroName(other, "Scarlet")
+		s.SetHeroName(geppetto, "Puppeteer")
+	})
+	if before.HeroName(other) != "" {
+		t.Fatal("a change reached settings already handed out")
+	}
+	for _, got := range []*Settings{store.Get(), load(t, dir).Get()} {
+		if got.HeroName(other) != "Scarlet" || got.HeroName(geppetto) != "Puppeteer" {
+			t.Fatalf("names %v", got.HeroNames)
+		}
+	}
+	update(t, store, func(s *Settings) {
+		s.SetHeroName(other, "")
+		s.SetHeroName(geppetto, "Geppetto")
+	})
+	if got := store.Get(); len(got.HeroNames) != 0 || got.HeroName(geppetto) != "Geppetto" {
+		t.Fatalf("names %v", got.HeroNames)
+	}
+	if !IsHeroID(geppetto) || IsHeroID("20FC95F8C0BC284CB897A304D43756B3") || IsHeroID("") || IsHeroID("../../x") {
+		t.Fatal("IsHeroID")
+	}
+}
+
+func TestTheMarkerKeyIsOnByDefaultAndCanBeTurnedOff(t *testing.T) {
+	dir := t.TempDir()
+	store := load(t, dir)
+	if got := store.Get().MarkerHotkey; got != "F8" {
+		t.Fatalf("marker key = %q", got)
+	}
+	update(t, store, func(s *Settings) { s.MarkerHotkey = "" })
+	if got := load(t, dir).Get().MarkerHotkey; got != "" {
+		t.Fatalf("a key turned off came back as %q", got)
 	}
 }

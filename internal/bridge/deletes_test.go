@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // An archive pass holds the maintenance lock through all its copies. These tests hold it the same way,

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/update"
+	"github.com/raorbit/ravenswatch-recorder/internal/update"
 )
 
 // releaseFeed serves what GitHub serves for a repository whose latest release is version: the

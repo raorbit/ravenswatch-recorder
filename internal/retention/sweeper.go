@@ -1,6 +1,6 @@
 // Package retention keeps recordings inside the user's disk budgets. The sweeper deletes
 // unstarred recordings, then clips, while stored video is over the sum of every drive's cap, and warns
-// when the video drive runs low. Event games go first, then losses, then the oldest, and the last
+// when the video drive runs low. Losses go first, then the oldest, and the last
 // week's recordings only after all of those. The archiver
 // moves the oldest recordings off the active drive onto the archive drives when the active drive alone
 // is over its cap. Both run under the storage maintenance lock shared with everything else that moves
@@ -20,10 +20,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/procs"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/procs"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const (
@@ -40,7 +40,7 @@ const (
 	// a sweep, which is mid-way through a starred recording being cut and pasted to a slow USB drive.
 	missConfirmationMinAgeMS = 30 * 60 * 1000
 
-	// recentMatchMS is how long a recording is kept out of the event and loss order: until it's this
+	// recentMatchMS is how long a recording is kept out of the losses-first order: until it's this
 	// old it is evicted only once every older unstarred recording is gone.
 	recentMatchMS = 7 * 24 * 60 * 60 * 1000
 
@@ -87,7 +87,7 @@ type SweeperOptions struct {
 	FileSize func(path string) (int64, error)
 	// AdoptedRowsHeldBefore is boot recovery's hold while its one-time release of the rows adopted
 	// before the adoption floors is still owed (fsm.Recovery.AdoptedRowsHeldBefore): an unstarred
-	// gsi_only row created before the time it returns may be the user's own OBS recording, so no pass
+	// adopted row created before the time it returns may be the user's own OBS recording, so no pass
 	// deletes or moves it. Like a starred row it still counts against the budget. Nil holds nothing.
 	AdoptedRowsHeldBefore func() int64
 }
@@ -200,7 +200,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepResult, error) {
 // oldest. Zero protects nothing. Nor does it evict a row boot recovery holds (AdoptedRowsHeldBefore).
 //
 // While stored video is over the budget it deletes unstarred recordings' files and nulls their
-// paths, keeping the rows, in FindMatchSweepCandidates' order: event games before the rest, losses
+// paths, keeping the rows, in FindMatchSweepCandidates' order: losses
 // first in each, oldest first within that, and the last week's after all of them. Then it deletes the oldest unstarred clips, files and rows.
 // A file gone from a reachable drive counts as zero bytes from its first miss, but its row waits for a
 // later, aged miss. When any reachable file can't be measured the pass evicts nothing.

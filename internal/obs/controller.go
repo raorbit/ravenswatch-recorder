@@ -11,9 +11,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
 )
 
 const (
@@ -51,7 +51,7 @@ const (
 	// start that isn't ready re-attaches on every frame, so this only runs out once no match is arming.
 	audioIdleReleaseMS = 30_000
 
-	// audioAttachRetry spaces the attaches after one that failed. Starts retry on every frame at 10 Hz,
+	// audioAttachRetry spaces the attaches after one that failed. Starts retry on every frame, one a second,
 	// and a reconcile OBS rejects fails within milliseconds, so without it each frame would log the
 	// failure again and hold the state machine's lock for another round of requests.
 	audioAttachRetry = 5 * time.Second
@@ -61,7 +61,7 @@ const (
 
 	renderProbeWidth      = 64
 	renderProbeHeight     = 36
-	renderProbeTempPrefix = "dotarec-render-probe-"
+	renderProbeTempPrefix = "ravenrec-render-probe-"
 )
 
 // errStillStopping fails a start attempt that sent nothing because OBS hasn't finished the stop
@@ -214,7 +214,7 @@ func (c *Controller) ConfigureScene() error {
 }
 
 // AttachAudio adds the audio captures ahead of a recording. It's a no-op on the start retries that
-// come at 10 Hz, and one that failed is tried again on a later frame.
+// come every second, and one that failed is tried again on a later frame.
 func (c *Controller) AttachAudio() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -357,7 +357,7 @@ func (c *Controller) verifyProtocol() error {
 }
 
 // IsReady proves a scene and an audio source are configured, not that pixels are non-black, which
-// still catches the common "green GSI, OBS records nothing" failure before arming.
+// still catches the common "game seen, OBS records nothing" failure before arming.
 func (c *Controller) IsReady() bool {
 	if !c.health.IsConnected() {
 		return false

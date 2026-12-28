@@ -13,10 +13,10 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/raorbit/dota-recorder-go/internal/core"
+	"github.com/raorbit/ravenswatch-recorder/internal/core"
 )
 
-const testLogDir = `C:\Users\someone\AppData\Roaming\dota-recorder\log`
+const testLogDir = `C:\Users\someone\AppData\Roaming\ravenswatch-recorder\log`
 
 func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
@@ -35,16 +35,14 @@ func TestAPortAnotherProgramHoldsIsNamedInTheStartupDialog(t *testing.T) {
 		t.Fatal("listened on a port another socket holds")
 	}
 	message := startupFailureMessage(err, testLogDir, "")
-	for _, want := range []string{"isn't recording", fmt.Sprintf("Port %d is in use", port), "0.1.x", "another Windows account", testLogDir} {
+	for _, want := range []string{"isn't recording", fmt.Sprintf("Port %d is in use", port), "another Windows account", testLogDir} {
 		if !strings.Contains(message, want) {
 			t.Errorf("the dialog doesn't say %q:\n%s", want, message)
 		}
 	}
 }
 
-// This app's ports are 0.1.x's, and so is its data folder. The launch holds both ports before it
-// opens the database, so that a 0.1.x still running stops it there; a port is then held from listen
-// on, answers once it is served, and is free again after shutdown.
+// A port is held from listen on, answers once it is served, and is free again after shutdown.
 func TestAPortIsHeldFromListenOnAndServedLater(t *testing.T) {
 	servers := &loopbackServers{log: discardLogger()}
 	listener, err := servers.listen("bridge", 0)
@@ -83,7 +81,7 @@ func TestAPortIsHeldFromListenOnAndServedLater(t *testing.T) {
 // them: the dialog it then shows stays up until someone closes it.
 func TestAPortThatWasNeverServedIsFreeAfterShutdown(t *testing.T) {
 	servers := &loopbackServers{log: discardLogger()}
-	listener, err := servers.listen("gsi", 0)
+	listener, err := servers.listen("bridge", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,9 +98,9 @@ func TestAPortThatWasNeverServedIsFreeAfterShutdown(t *testing.T) {
 
 // Hyper-V and WSL reserve port ranges, and a bind inside one fails with access denied.
 func TestAReservedPortIsToldApartFromOneInUse(t *testing.T) {
-	err := &listenError{name: "gsi", port: 3223, err: &net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", windows.WSAEACCES)}}
+	err := &listenError{name: "bridge", port: 3244, err: &net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", windows.WSAEACCES)}}
 	message := startupFailureMessage(err, testLogDir, "")
-	if !strings.Contains(message, "port 3223") || !strings.Contains(message, "reserve") {
+	if !strings.Contains(message, "port 3244") || !strings.Contains(message, "reserve") {
 		t.Errorf("the dialog doesn't name a reserved port:\n%s", message)
 	}
 	if strings.Contains(message, "is in use") {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const (
@@ -55,8 +55,7 @@ func TestNewRefusesAMissingPart(t *testing.T) {
 		"hub":         func(opts *Options) { opts.Hub = nil },
 		"recorder":    func(opts *Options) { opts.Recorder = nil },
 		"clip cutter": func(opts *Options) { opts.Clips = nil },
-		"enricher":    func(opts *Options) { opts.Enricher = nil },
-		"gsi setup":   func(opts *Options) { opts.Setup = nil },
+		"game":        func(opts *Options) { opts.Game = nil },
 	}
 	for name, remove := range cases {
 		t.Run(name, func(t *testing.T) {

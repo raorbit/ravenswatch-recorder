@@ -26,6 +26,6 @@ dev_mode:
       type: blocking
     - cmd: npm --prefix frontend run dev
       type: background
-    - cmd: bin\dotarec-dev.exe
+    - cmd: bin\ravenrec-dev.exe
       type: primary
       exit_policy: shutdown

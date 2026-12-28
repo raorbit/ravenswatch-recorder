@@ -3,7 +3,7 @@ package fsm
 import (
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 const recordedNanos = int64(300 * 1_000_000_000)
@@ -24,10 +24,10 @@ func (f *fixture) giveUp() store.Match {
 func (f *fixture) giveUpAfter(recorded int64) store.Match {
 	f.t.Helper()
 	f.obs.stopFailures = 2
-	f.machine.OnFrame(frame().matchID(111).state(inProgress).hero("npc_dota_hero_lina").build())
+	f.machine.OnFrame(frame().runID(111).build())
 	f.wantState(StateRecording)
 	f.nanos.Store(anchorNanos + recorded)
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(runOverFrame())
 
 	f.wantState(StateIdle)
 	f.wantStops(2)
@@ -220,7 +220,7 @@ func TestANewMatchArmingCancelsTheRetries(t *testing.T) {
 	f.giveUp()
 	f.obs.recordStatus = activeFor(305_000)
 
-	f.machine.OnFrame(frame().matchID(222).state(inProgress).hero("npc_dota_hero_rubick").build())
+	f.machine.OnFrame(frame().runID(222).build())
 	f.wantState(StateRecording)
 	if f.machine.HasPendingOrphanedStop() {
 		t.Fatal("the retries must stand down when a new match arms")
@@ -253,8 +253,8 @@ func TestAUserStopClearsTheRetryState(t *testing.T) {
 
 func TestASuccessfulStopNeverRetainsOrphanState(t *testing.T) {
 	f := newFixture(t)
-	f.machine.OnFrame(frame().state(inProgress).hero("npc_dota_hero_lina").build())
-	f.machine.OnFrame(postGameFrame())
+	f.machine.OnFrame(frame().build())
+	f.machine.OnFrame(runOverFrame())
 
 	if got := f.matches()[0].VideoPath; got != `C:\videos\match.mkv` {
 		t.Fatalf("video path = %q", got)

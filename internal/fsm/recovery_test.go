@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/gsi"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 func (f *fixture) newRecovery() *Recovery {
@@ -148,20 +148,18 @@ func (f *fixture) appendEvent(sessionID string, event store.Event) {
 	}
 }
 
-func sessionRow(id string, dotaMatchID *int64) store.Session {
+func sessionRow(id string, runID *int64) store.Session {
 	return store.Session{
 		SessionID:             id,
 		SurrogateID:           "surrogate-" + id,
 		State:                 "stopping",
-		DotaMatchID:           dotaMatchID,
-		Hero:                  "npc_dota_hero_puck",
+		RunID:                 runID,
+		Level:                 "Map_Avalon",
+		Chapter:               intPtr(3),
 		RecordConfirmedWallMs: 1_000,
 		RecordStartedWallMs:   1_000,
 		LastFrameWallMs:       int64Ptr(6_000),
-		LastGameState:         postGameState,
-		Kills:                 intPtr(1),
-		Deaths:                intPtr(1),
-		Assists:               intPtr(1),
+		LastGameState:         "RUN_OVER",
 		OpenedAt:              900,
 		UpdatedAt:             6_000,
 	}
@@ -171,7 +169,7 @@ func (f *fixture) insertMatch(videoPath, thumbPath string, size *int64) int64 {
 	f.t.Helper()
 	id, err := f.store.InsertMatch(ctx, store.NewMatch{
 		EnrichmentState: "enriched",
-		Hero:            "npc_dota_hero_puck",
+		Hero:            "puck",
 		PlayedAt:        int64Ptr(1_000),
 		VideoPath:       videoPath,
 		ThumbPath:       thumbPath,
@@ -236,12 +234,11 @@ func TestRecoversAnUnfinishedJournalIntoAMatchAndDeletesTheJournal(t *testing.T)
 	f.videoDir()
 	video := writeFile(t, filepath.Join(f.dir, "recovered.mp4"), "recovered bytes")
 	row := sessionRow("session-1", int64Ptr(99))
-	row.Kills, row.Deaths, row.Assists = intPtr(4), intPtr(2), intPtr(10)
 	row.VideoPath = video
 	row.ThumbPath = "D:/thumb.jpg"
 	f.openSession(row)
 	f.appendEvent("session-1", store.Event{Type: "marker", WallMs: 2_000, GameClock: intPtr(120), CreatedAt: 2_001,
-		PayloadJSON: `{"type":"kill","videoOffsetS":2.5,"gameClock":120,"label":"Kill","source":"gsi"}` + "\n"})
+		PayloadJSON: `{"type":"kill","videoOffsetS":2.5,"gameClock":120,"label":"Kill","source":"log"}` + "\n"})
 	f.appendEvent("session-1", store.Event{Type: "pause_open", WallMs: 3_000, CreatedAt: 3_001})
 	f.appendEvent("session-1", store.Event{Type: "pause_close", WallMs: 4_500, CreatedAt: 4_501})
 
@@ -258,12 +255,12 @@ func TestRecoversAnUnfinishedJournalIntoAMatchAndDeletesTheJournal(t *testing.T)
 		t.Fatalf("rows = %d", len(rows))
 	}
 	match := rows[0]
-	if *match.DotaMatchID != 99 || match.Hero != "npc_dota_hero_puck" || *match.Kills != 4 || *match.Deaths != 2 || *match.Assists != 10 ||
+	if *match.RunID != 99 || match.Level != "Map_Avalon" || *match.Chapter != 3 ||
 		match.VideoPath != video || *match.FileSizeBytes != fileSize(t, video) || *match.DurationS != 5 || *match.RecordStartedWallMs != 1_000 {
 		t.Fatalf("match = %+v", match)
 	}
 	markers := f.markers(match.ID)
-	if len(markers) != 1 || markers[0].Type != "kill" || markers[0].VideoOffsetS != 2.5 || *markers[0].GameClock != 120 || markers[0].Label != "Kill" || markers[0].Source != "gsi" {
+	if len(markers) != 1 || markers[0].Type != "kill" || markers[0].VideoOffsetS != 2.5 || *markers[0].GameClock != 120 || markers[0].Label != "Kill" || markers[0].Source != "log" {
 		t.Fatalf("markers = %+v", markers)
 	}
 	pauses := f.pauses(match.ID)
@@ -330,7 +327,7 @@ func TestMarkersPastTheDurationAreClampedAndMalformedOnesAreSkipped(t *testing.T
 	}
 }
 
-func TestImportsUnreferencedMp4FilesAsGsiOnlyRows(t *testing.T) {
+func TestImportsUnreferencedMp4FilesAsAdoptedRows(t *testing.T) {
 	f := newFixture(t)
 	videoDir := f.videoDir()
 	referenced := writeFile(t, filepath.Join(videoDir, "known.mp4"), "known")
@@ -342,7 +339,7 @@ func TestImportsUnreferencedMp4FilesAsGsiOnlyRows(t *testing.T) {
 	f.newRecovery().Run(ctx)
 
 	row := f.rowFor(orphan)
-	if row == nil || row.EnrichmentState != "gsi_only" || *row.FileSizeBytes != fileSize(t, orphan) || row.PlayedAt == nil {
+	if row == nil || row.EnrichmentState != "adopted" || *row.FileSizeBytes != fileSize(t, orphan) || row.PlayedAt == nil {
 		t.Fatalf("orphan row = %+v", row)
 	}
 	if f.rowFor(referenced) == nil {
@@ -350,7 +347,7 @@ func TestImportsUnreferencedMp4FilesAsGsiOnlyRows(t *testing.T) {
 	}
 }
 
-func TestImportsUnreferencedMkvAndMovFilesAsGsiOnlyRows(t *testing.T) {
+func TestImportsUnreferencedMkvAndMovFilesAsAdoptedRows(t *testing.T) {
 	f := newFixture(t)
 	videoDir := f.videoDir()
 	mkv := writeFile(t, filepath.Join(videoDir, "2026-06-28 14-30-15.mkv"), "mkv bytes")
@@ -360,10 +357,10 @@ func TestImportsUnreferencedMkvAndMovFilesAsGsiOnlyRows(t *testing.T) {
 
 	f.newRecovery().Run(ctx)
 
-	if row := f.rowFor(mkv); row == nil || row.EnrichmentState != "gsi_only" || *row.FileSizeBytes != fileSize(t, mkv) || row.PlayedAt == nil {
+	if row := f.rowFor(mkv); row == nil || row.EnrichmentState != "adopted" || *row.FileSizeBytes != fileSize(t, mkv) || row.PlayedAt == nil {
 		t.Fatalf("mkv row = %+v", row)
 	}
-	if row := f.rowFor(mov); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(mov); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("mov row = %+v", row)
 	}
 }
@@ -385,7 +382,7 @@ func TestAFreshMtimeOrphanIsSkippedButAStaleOneIsImported(t *testing.T) {
 	if !exists(live) {
 		t.Error("the live file must be left alone")
 	}
-	if row := f.rowFor(crashed); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(crashed); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("crashed row = %+v", row)
 	}
 }
@@ -471,7 +468,7 @@ func TestLinkingNeverCapturesAFileWrittenByTheCurrentBoot(t *testing.T) {
 
 	var recovered *store.Match
 	for _, m := range f.matches() {
-		if m.DotaMatchID != nil && *m.DotaMatchID == 4321 {
+		if m.RunID != nil && *m.RunID == 4321 {
 			copied := m
 			recovered = &copied
 		}
@@ -506,7 +503,7 @@ func TestRecoveryKeepsAStrandedPartOfAnAlreadyRecordedMatchAsItsOwnLinkedRow(t *
 		t.Fatalf("rows = %d, want 2", len(rows))
 	}
 	for _, row := range rows {
-		if *row.DotaMatchID != 99 || row.EnrichmentState != "pending" {
+		if *row.RunID != 99 || row.EnrichmentState != "pending" {
 			t.Fatalf("row = %+v", row)
 		}
 	}
@@ -517,13 +514,12 @@ func TestAMalformedVideoPathInTheDatabaseDoesNotCrashTheOrphanScan(t *testing.T)
 	orphan := writeFile(t, filepath.Join(f.videoDir(), "2026-06-28 14-30-15.mp4"), "orphan bytes")
 	makeStale(t, orphan)
 	row := sessionRow("session-bad", int64Ptr(7))
-	row.Hero = "npc_dota_hero_lina"
 	row.VideoPath = `Z:\bad<>name.mp4`
 	f.openSession(row)
 
 	f.newRecovery().Run(ctx)
 
-	if got := f.rowFor(orphan); got == nil || got.EnrichmentState != "gsi_only" {
+	if got := f.rowFor(orphan); got == nil || got.EnrichmentState != "adopted" {
 		t.Fatalf("orphan row = %+v", got)
 	}
 }
@@ -536,10 +532,9 @@ func TestRecoveryLinksAnOrphanVideoInsteadOfSplittingIntoTwoRows(t *testing.T) {
 	setModified(t, video, time.UnixMilli(5_000))
 	row := sessionRow("session-crash", int64Ptr(1234))
 	row.State = "recording"
-	row.Kills, row.Deaths, row.Assists = intPtr(5), intPtr(1), intPtr(7)
 	f.openSession(row)
 	f.appendEvent("session-crash", store.Event{Type: "marker", WallMs: 2_000, GameClock: intPtr(60), CreatedAt: 2_001,
-		PayloadJSON: `{"type":"death","videoOffsetS":1.0,"gameClock":60,"source":"gsi"}`})
+		PayloadJSON: `{"type":"death","videoOffsetS":1.0,"gameClock":60,"source":"log"}`})
 
 	f.newRecovery().Run(ctx)
 
@@ -548,7 +543,7 @@ func TestRecoveryLinksAnOrphanVideoInsteadOfSplittingIntoTwoRows(t *testing.T) {
 		t.Fatalf("rows = %d, want the file linked rather than a second row", len(rows))
 	}
 	match := rows[0]
-	if match.VideoPath != video || *match.DotaMatchID != 1234 || *match.FileSizeBytes != fileSize(t, video) {
+	if match.VideoPath != video || *match.RunID != 1234 || *match.FileSizeBytes != fileSize(t, video) {
 		t.Fatalf("match = %+v", match)
 	}
 	if markers := f.markers(match.ID); len(markers) != 1 {
@@ -655,7 +650,7 @@ func TestDoesNotRelinkWhenTheRowHasNoRecordedBasenameToAttribute(t *testing.T) {
 	if got := f.match(id).VideoPath; got != "" {
 		t.Fatalf("video path = %q", got)
 	}
-	if row := f.rowFor(stray); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(stray); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("stray row = %+v", row)
 	}
 }
@@ -806,7 +801,7 @@ func TestDoesNotDeleteAnIDPrefixedArchiveFileWithAMatchingNameButDifferentSize(t
 	}
 }
 
-func TestImportsAnUnprefixedArchiveOrphanAsAGsiOnlyRow(t *testing.T) {
+func TestImportsAnUnprefixedArchiveOrphanAsAnAdoptedRow(t *testing.T) {
 	f := newFixture(t)
 	f.videoDir()
 	archive := f.configureArchive("hdd")
@@ -815,7 +810,7 @@ func TestImportsAnUnprefixedArchiveOrphanAsAGsiOnlyRow(t *testing.T) {
 
 	f.newRecovery().Run(ctx)
 
-	if row := f.rowFor(orphan); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(orphan); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("row = %+v", row)
 	}
 }
@@ -907,7 +902,7 @@ func TestDoesNotDeleteAClipPrefixedArchiveFileWithAMatchingNameButDifferentSize(
 	if !exists(different) {
 		t.Error("a size mismatch isn't provably residue")
 	}
-	if row := f.rowFor(different); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(different); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("row = %+v, want the recorder-named file imported as a standalone row", row)
 	}
 	if got := f.clip(clipID).VideoPath; got != source {
@@ -996,7 +991,7 @@ func TestDoesNotRelinkAClipPrefixedArchiveFileWhoseSizeMismatchesTheStoredSize(t
 	if !exists(wrongSize) {
 		t.Error("the file must not be deleted")
 	}
-	if row := f.rowFor(wrongSize); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(wrongSize); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("row = %+v", row)
 	}
 }
@@ -1018,12 +1013,12 @@ func TestDoesNotRelinkWhenTheClipRowHasNoRecordedBasenameToAttribute(t *testing.
 	if !exists(stray) {
 		t.Error("the file must not be deleted")
 	}
-	if row := f.rowFor(stray); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(stray); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("row = %+v", row)
 	}
 }
 
-func TestImportsAClipPrefixedArchiveFileAsGsiOnlyWhenNoClipRowExists(t *testing.T) {
+func TestImportsAClipPrefixedArchiveFileAsAdoptedWhenNoClipRowExists(t *testing.T) {
 	f := newFixture(t)
 	f.videoDir()
 	archive := f.configureArchive("hdd")
@@ -1038,7 +1033,7 @@ func TestImportsAClipPrefixedArchiveFileAsGsiOnlyWhenNoClipRowExists(t *testing.
 	if !exists(orphan) {
 		t.Error("an unattributable file is never deleted")
 	}
-	if row := f.rowFor(orphan); row == nil || row.EnrichmentState != "gsi_only" {
+	if row := f.rowFor(orphan); row == nil || row.EnrichmentState != "adopted" {
 		t.Fatalf("row = %+v", row)
 	}
 }
@@ -1128,22 +1123,22 @@ func TestAMarkerLabelWithControlCharsRoundTripsThroughTheJournalAndRecovery(t *t
 	f.videoDir()
 	const label = "quote\" newline\n tab\t carriage\r done"
 	var emitted atomic.Bool
-	f.machine.diff = func(prev, curr *gsi.Frame, _ *taggerState, _ int64, _ float64) []PendingMarker {
-		if prev == nil || curr == nil || !emitted.CompareAndSwap(false, true) {
+	f.machine.diff = func(curr *game.Frame, _ *taggerState, _ int64, _ float64) []PendingMarker {
+		if !emitted.CompareAndSwap(false, true) {
 			return nil
 		}
-		return []PendingMarker{{Type: "kill", VideoOffsetS: 2.5, GameClock: intPtr(120), Label: label, Source: "gsi"}}
+		return []PendingMarker{{Type: "kill", VideoOffsetS: 2.5, GameClock: intPtr(120), Label: label, Source: "log"}}
 	}
 
-	f.machine.OnFrame(frame().state(inProgress).hero("npc_dota_hero_puck").build())
-	f.machine.OnFrame(frame().state(inProgress).hero("npc_dota_hero_puck").build())
+	f.machine.OnFrame(frame().build())
+	f.machine.OnFrame(frame().build())
 	f.wantState(StateRecording)
 
 	f.newRecovery().Run(ctx)
 
 	row := f.matches()[0]
 	markers := f.markers(row.ID)
-	if len(markers) != 1 || markers[0].Type != "kill" || markers[0].Label != label || markers[0].Source != "gsi" {
+	if len(markers) != 1 || markers[0].Type != "kill" || markers[0].Label != label || markers[0].Source != "log" {
 		t.Fatalf("markers = %+v", markers)
 	}
 }

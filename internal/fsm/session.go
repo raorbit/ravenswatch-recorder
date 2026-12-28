@@ -1,15 +1,15 @@
 package fsm
 
-import "github.com/raorbit/dota-recorder-go/internal/gsi"
+import "github.com/raorbit/ravenswatch-recorder/internal/game"
 
 // session is the recording in flight, owned by the Machine under its lock.
 //
 // recordConfirmedNanos is the monotonic anchor every marker offset is measured from.
 // recordConfirmedWallMs is the matching wall-clock stamp for storage and display. surrogateID keys
-// the recording before the Dota match id is known.
+// the recording before the run's seed is known.
 //
-// The latest hero, match id and K/D/A are kept here so finalize can still write them when the
-// terminal POST_GAME frame leaves those blocks out.
+// The latest run id, level and chapter are kept here so finalize can still write them when the last
+// frame, from the lobby, has none.
 type session struct {
 	surrogateID           string
 	recordConfirmedWallMs int64
@@ -19,27 +19,14 @@ type session struct {
 	// supervision can tell an output that died with its OBS from one that OBS stopped while running.
 	obsEpoch uint64
 
-	lastFrame *gsi.Frame
+	lastFrame *game.Frame
 	tagger    *taggerState
 	markers   []PendingMarker
 	pauses    []pauseSpan
 
-	hero         string
-	matchID      int64
-	kills        int
-	deaths       int
-	assists      int
-	radiantScore int
-	direScore    int
-
-	// reachedGameInProgress tells a new match's opening draft apart from this match's own repeated
-	// arm-state frames, so the latter don't thrash stop and start.
-	reachedGameInProgress bool
-
-	// heroDemo is latched from the first frame carrying a map name. A session is entirely demo or
-	// entirely not, so a later flip means a new session, and a frame with no map block can't change it.
-	heroDemo        bool
-	mapIdentitySeen bool
+	runID   int64
+	level   string
+	chapter int
 
 	outputBytesSeen   bool
 	outputBytes       int64
@@ -99,30 +86,15 @@ func (s *session) drainPauses(finalizeWall int64) []pauseSpan {
 	return s.pauses
 }
 
-// observe snapshots the match facts from a frame. Frames without the blocks leave the last good
-// values alone: a reconnect drops the player block, and copying those zeros would let a dropout
-// followed by silence store 0/0/0 over the real score.
-//
-// The score is only read from a frame that names its map. Between games Dota sits in the menu, whose
-// frames have no map block and a player block with no score in it. Those zeros would overwrite the
-// score of a game left without a POST_GAME: a demo closed by the next match being accepted keeps no
-// other record of it, since nothing enriches a row with no match id.
-func (s *session) observe(frame *gsi.Frame) {
-	if frame.MatchID != 0 {
-		s.matchID = frame.MatchID
+// observe keeps the run's facts from a frame. A frame without one leaves the last good value alone.
+func (s *session) observe(frame *game.Frame) {
+	if frame.RunID != 0 {
+		s.runID = frame.RunID
 	}
-	if !s.mapIdentitySeen && frame.MapName != "" {
-		s.mapIdentitySeen = true
-		s.heroDemo = frame.IsHeroDemo()
+	if frame.Level != "" {
+		s.level = frame.Level
 	}
-	if frame.HeroPresent && frame.Hero != "" {
-		s.hero = frame.Hero
+	if frame.Chapter != 0 {
+		s.chapter = frame.Chapter
 	}
-	if frame.PlayerPresent && frame.MapName != "" {
-		s.kills = frame.Kills
-		s.deaths = frame.Deaths
-		s.assists = frame.Assists
-	}
-	s.radiantScore = frame.RadiantScore
-	s.direScore = frame.DireScore
 }

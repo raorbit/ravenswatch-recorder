@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
-// adoptedBeforeTheFloors inserts a row for path as the orphan import writes one (gsi_only, played at
+// adoptedBeforeTheFloors inserts a row for path as the orphan import writes one (adopted, played at
 // the file's modification time), created at createdAt.
 func (f *fixture) adoptedBeforeTheFloors(path string, createdAt int64) int64 {
 	f.t.Helper()
@@ -27,7 +27,7 @@ func (f *fixture) adoptedBeforeTheFloors(path string, createdAt int64) int64 {
 	played, size := info.ModTime().UnixMilli(), info.Size()
 	id, err := f.store.InsertMatch(ctx, store.NewMatch{
 		RecordKind:      "match",
-		EnrichmentState: "gsi_only",
+		EnrichmentState: "adopted",
 		PlayedAt:        &played,
 		VideoPath:       path,
 		FileSizeBytes:   &size,

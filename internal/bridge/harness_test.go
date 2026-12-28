@@ -12,14 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/raorbit/dota-recorder-go/internal/clip"
-	"github.com/raorbit/dota-recorder-go/internal/clock"
-	"github.com/raorbit/dota-recorder-go/internal/enrich"
-	"github.com/raorbit/dota-recorder-go/internal/fsm"
-	"github.com/raorbit/dota-recorder-go/internal/obs"
-	"github.com/raorbit/dota-recorder-go/internal/settings"
-	"github.com/raorbit/dota-recorder-go/internal/setup"
-	"github.com/raorbit/dota-recorder-go/internal/store"
+	"github.com/raorbit/ravenswatch-recorder/internal/clip"
+	"github.com/raorbit/ravenswatch-recorder/internal/clock"
+	"github.com/raorbit/ravenswatch-recorder/internal/fsm"
+	"github.com/raorbit/ravenswatch-recorder/internal/game"
+	"github.com/raorbit/ravenswatch-recorder/internal/obs"
+	"github.com/raorbit/ravenswatch-recorder/internal/settings"
+	"github.com/raorbit/ravenswatch-recorder/internal/store"
 )
 
 // fixture is a Server over a real database and real settings in temp folders, with fakes for the
@@ -36,9 +35,7 @@ type fixture struct {
 	lock     *sync.Mutex
 	// videoDir is the settings' video folder, so a file written under it is inside the storage roots.
 	videoDir string
-	// programFiles stands in for %ProgramFiles(x86)%, the one place the fixture's GSI setup looks for
-	// Steam. It starts empty, so Dota isn't found until a test lays a tree out in it.
-	programFiles string
+	game     *fakeGame
 	// status is what the Hub reports. A test changes it before asking for /status.
 	status atomic.Pointer[StatusSnapshot]
 }
@@ -49,7 +46,7 @@ func newFixture(t *testing.T, customize ...func(*Options)) *fixture {
 	t.Helper()
 	f := &fixture{
 		t: t, recorder: &fakeRecorder{}, obs: &fakeOBS{}, lock: &sync.Mutex{},
-		videoDir: t.TempDir(), programFiles: t.TempDir(),
+		videoDir: t.TempDir(), game: &fakeGame{},
 	}
 
 	config, err := settings.Load(t.TempDir(), f.videoDir, quietLog())
@@ -70,17 +67,13 @@ func newFixture(t *testing.T, customize ...func(*Options)) *fixture {
 	f.hub.SetStatus(func() StatusSnapshot { return *f.status.Load() })
 	t.Cleanup(f.hub.Close)
 
-	// The real services, never started: a clip is queued and stays pending, and nothing is ever
-	// fetched from OpenDota.
+	// The real service, never started: a clip is queued and stays pending.
 	clips, err := clip.New(clip.Options{
 		Store: db, Settings: config, Publisher: f.hub, Clock: clock.System(), Logger: quietLog(), Maintenance: f.lock,
 	})
 	if err != nil {
 		t.Fatalf("build the clip service: %v", err)
 	}
-	enricher := enrich.New(enrich.Options{
-		Store: db, Settings: config, Publisher: f.hub, Clock: clock.System(), Logger: quietLog(), BaseURL: "http://127.0.0.1:1",
-	})
 
 	opts := Options{
 		Token:       testToken,
@@ -93,10 +86,8 @@ func newFixture(t *testing.T, customize ...func(*Options)) *fixture {
 		Hub:         f.hub,
 		Recorder:    f.recorder,
 		Clips:       clips,
-		Enricher:    enricher,
-		// No registry: a test must never read the real one, or find the real Steam.
-		Setup: setup.New(setup.Options{Settings: config, GSIPort: 3223, ProgramFilesX86: f.programFiles, Logger: quietLog()}),
-		OBS:   f.obs,
+		Game:        f.game,
+		OBS:         f.obs,
 	}
 	for _, change := range customize {
 		change(&opts)
@@ -253,8 +244,8 @@ func (r *fakeRecorder) setState(state fsm.State) {
 	r.state = state
 }
 
-// ForceFinalize finalizes the way the machine does: only a recording in flight, which ends idle.
-func (r *fakeRecorder) ForceFinalize() {
+// StopByUser finalizes the way the machine does: only a recording in flight, which ends idle.
+func (r *fakeRecorder) StopByUser() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.finalizes++
@@ -295,6 +286,22 @@ func (r *fakeRecorder) StopOrphanedRecording() bool {
 	stopped := r.orphanRunning
 	r.orphanRunning = false
 	return stopped
+}
+
+// fakeGame is the game as the settings page asks about it.
+type fakeGame struct {
+	dir    string
+	heroes map[string]game.Counters
+}
+
+func (g *fakeGame) Dir() string { return g.dir }
+
+func (g *fakeGame) Heroes() map[string]game.Counters {
+	out := map[string]game.Counters{}
+	for id, counters := range g.heroes {
+		out[id] = counters
+	}
+	return out
 }
 
 // fakeOBS records what a settings save asked OBS to do, and answers the settings pages' reads.
