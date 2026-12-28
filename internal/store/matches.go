@@ -15,7 +15,7 @@ type NewMatch struct {
 	Hero     string
 	HeroSlot *int
 	Result   string
-	// Difficulty is the save's number for it: 3 is Nightmare.
+	// Difficulty is the save's number for it, from 0 for Adventure to 3 for Nightmare.
 	Difficulty *int
 	// Level is the last level reached, as the game names it, and Chapter its place in the run from 1.
 	Level               string

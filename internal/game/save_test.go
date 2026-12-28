@@ -79,9 +79,10 @@ func TestTheOutcomeIsReadFromTheCountsBeforeAndAfter(t *testing.T) {
 	}
 }
 
-func TestADifficultyThatCantBeTrustedIsLeftOut(t *testing.T) {
-	if p := parse(t, save(2, 3, 6, heroSave{id: id(1), runs: 1, wins: 0, losses: 1})); p.Difficulty != nil || p.HeroSlot == nil {
-		t.Errorf("two numbers that disagree gave difficulty %v, slot %v", p.Difficulty, p.HeroSlot)
+// A run on Twilight on 2026-12-28 left 3 and 1 in the save, where Nightmare leaves 3 and 3.
+func TestTheDifficultyIsTheSecondNumber(t *testing.T) {
+	if p := parse(t, save(3, 1, 6, heroSave{id: id(1), runs: 1, wins: 0, losses: 1})); p.Difficulty == nil || *p.Difficulty != 1 || p.HeroSlot == nil {
+		t.Errorf("Twilight gave difficulty %v, slot %v", p.Difficulty, p.HeroSlot)
 	}
 	if p := parse(t, save(3, 3, 9000, heroSave{id: id(1), runs: 1, wins: 0, losses: 1})); p.Difficulty != nil || p.HeroSlot != nil {
 		t.Errorf("a slot out of range gave difficulty %v, slot %v", p.Difficulty, p.HeroSlot)

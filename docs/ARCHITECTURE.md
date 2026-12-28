@@ -39,8 +39,9 @@ for its kind. Two kinds are read:
 
 - **8, a hero:** 16 bytes of id, a flag, the hero's level as a float (8 is the highest seen), then runs,
   wins and losses as 32-bit numbers. Runs can exceed wins plus losses.
-- **12, the last run:** two numbers, then the hero's slot. Both numbers are 3 on Nightmare. One later run
-  had 3 and 1, and which of them is the difficulty isn't known, so it is taken only while they agree.
+- **12, the last run:** a number not understood yet, the difficulty, then the hero's slot. The difficulty
+  counts from 0: Adventure, Twilight, Darkness, Nightmare. Twilight and Nightmare have been seen, and the
+  first number was 3 on both.
 
 The game saves when the player is back in the lobby. `internal/outcome` compares the counts with those
 from before the run. Exactly one hero with exactly one more run gives the outcome; anything else gives

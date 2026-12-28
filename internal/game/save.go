@@ -101,9 +101,8 @@ func heroRecord(b []byte) (string, Counters, bool) {
 	return hex.EncodeToString(b[:16]), Counters{Runs: int(runs), Wins: int(wins), Losses: int(losses)}, true
 }
 
-// lastRunRecord reads what the lobby was last set to: two numbers and the hero's slot. Only runs on
-// Nightmare have been seen, where both numbers are 3, so which of the two is the difficulty isn't
-// known, and it is taken only when they agree.
+// lastRunRecord reads what the lobby was last set to: a number not understood yet, the difficulty
+// counted from 0, and the hero's slot. The first number was 3 on Nightmare and on Twilight alike.
 func lastRunRecord(b []byte) (difficulty, slot *int, ok bool) {
 	if len(b) < 12 {
 		return nil, nil, false
@@ -114,12 +113,8 @@ func lastRunRecord(b []byte) (difficulty, slot *int, ok bool) {
 	if first > maxDifficulty || second > maxDifficulty || hero > maxHeroSlot {
 		return nil, nil, false
 	}
-	if first == second {
-		value := int(first)
-		difficulty = &value
-	}
-	value := int(hero)
-	return difficulty, &value, true
+	level, place := int(second), int(hero)
+	return &level, &place, true
 }
 
 // Outcome is how a run went, as told by the save written after it.
