@@ -1,4 +1,4 @@
-package setup
+package game
 
 import (
 	"golang.org/x/sys/windows/registry"
