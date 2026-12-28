@@ -53,7 +53,7 @@ func TestSceneMembershipDistinguishesATimeoutFromNotInScene(t *testing.T) {
 func TestGameCaptureSettingsLockCaptureToTheDotaWindow(t *testing.T) {
 	got := gameCaptureSettings()
 
-	if got["capture_mode"] != "window" || got["window"] != "Ravenswatch:OEngineWndClass:Ravenswatch.exe" || got["priority"] != 2 {
+	if got["capture_mode"] != "window" || got["window"] != "Ravenswatch:OEngineWndClass:Ravenswatch.exe" || got["priority"] != 2 || got["limit_framerate"] != true {
 		t.Fatalf("settings = %v", got)
 	}
 }
