@@ -38,7 +38,7 @@ If Windows Firewall asks about OBS, choose **Cancel**: the recorder talks to it 
 
 The save counts runs for each hero but doesn't name them. **Settings → Game** lists every hero with its
 runs and wins. Match those to the game's own numbers and type the names in once. Every recording, old
-and new, then shows the name. Geppetto and Romeo are already known.
+and new, then shows the name. Geppetto, Merlin and Romeo are already known.
 
 ## What it can't know
 

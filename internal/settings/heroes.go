@@ -6,6 +6,7 @@ import "strings"
 // game's files don't give the names away, so the rest are for the user to name.
 var knownHeroes = map[string]string{
 	"20fc95f8c0bc284cb897a304d43756b3": "Geppetto",
+	"06bec3d288244542a27852fec4af77ae": "Merlin",
 	"b826bc241a33fc4597ba6805b7b81d12": "Romeo",
 }
 
