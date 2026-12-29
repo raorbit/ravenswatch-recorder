@@ -193,8 +193,8 @@ export function GameSettings({ game }: GameSettingsProps): React.JSX.Element {
 
       <h3 className="game-subtitle">Heroes</h3>
       <p className="game-desc">
-        The save counts each hero&apos;s runs but doesn&apos;t name them. Match the totals to the
-        ones in the game and name each hero once: every recording, old and new, then shows the name.
+        Rename a hero here and every recording, old and new, shows the new name. A hero added to the
+        game later has no name yet: match its totals to the ones in the game to tell who it is.
       </p>
       {info !== null && info.heroes.length === 0 && (
         <p className="game-desc">No heroes yet. They appear once the save has been read.</p>
