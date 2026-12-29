@@ -23,7 +23,7 @@ follows it. Lines read `HH-MM-SS LEVEL | text`. These are the ones that count:
 | `LevelGs::StateInGame` | the chapter is being played: a marker |
 | `Seed : <number>` | the run's id, the same for all its chapters |
 | `LevelGs::StateSpawnUiTransition` | chapter cleared, the next one follows |
-| `LevelGs::StateSpawnUiOut` | the run is over, which ends the recording |
+| `LevelGs::StateSpawnUiOut` | the run is over; the recording goes on for 2 minutes, for the scoreboard |
 
 Each launch makes a new log. The newest one from before the game started is never followed: its last
 lines may describe a run that ended in a crash. An app started mid-run reads the log from the top to
@@ -59,6 +59,8 @@ can't be read costs a run its hero and result, never its recording.
 `internal/fsm` turns frames into recordings. The state is sent again every second, so a start OBS
 wasn't ready for is retried. Offsets are measured on a monotonic clock from the moment OBS confirms it
 is recording. Every recording is journaled as it runs, and a crash is recovered at the next start. A
+recording goes on for 2 minutes after its run (`afterRunNanos`), unless the next run starts or the game
+closes first. The lobby doesn't end it, as the log doesn't say when the scoreboard is on screen. A
 recording OBS stops writing is healed by restarting OBS, and the rest of the run goes into a second file.
 Stopping by hand leaves the rest of that run unrecorded.
 

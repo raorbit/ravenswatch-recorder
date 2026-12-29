@@ -169,8 +169,15 @@ func TestARunIsRecordedAndThenGetsItsOutcome(t *testing.T) {
 	if unfinished, err := c.db.FindUnfinished(background); err != nil || len(unfinished) != 1 {
 		t.Fatalf("journal = %d rows, err = %v", len(unfinished), err)
 	}
-	g.write(playing, "Seed : 1329338093", nextLevel, loading2, playing, "Seed : 1329338093", runOver)
-	eventually(t, "the recording ends", func() bool { return state() == "IDLE" })
+	g.write(playing, "Seed : 1329338093", nextLevel, loading2, playing, "Seed : 1329338093", runOver, lobby)
+	// The game saves while the recording goes on for the scoreboard, and the next run then ends it.
+	g.save(136, 13, 122)
+	eventually(t, "the save is read again", func() bool { return bridgeGet[heroes](t, c, "/game").Heroes[0].Runs == 136 })
+	if got := state(); got != "RECORDING" {
+		t.Fatalf("%s right after the run", got)
+	}
+	g.write(loading)
+	eventually(t, "the recording ends", func() bool { return len(bridgeGet[[]any](t, c, "/matches")) == 1 })
 
 	type row struct {
 		ID         int64
@@ -182,19 +189,18 @@ func TestARunIsRecordedAndThenGetsItsOutcome(t *testing.T) {
 		Chapter    int
 	}
 	rows := bridgeGet[[]row](t, c, "/matches")
-	if len(rows) != 1 || rows[0].RunID != 1329338093 || rows[0].Chapter != 2 || rows[0].LevelName != "Storm Island" || rows[0].Result != nil {
+	if len(rows) != 1 || rows[0].RunID != 1329338093 || rows[0].Chapter != 2 || rows[0].LevelName != "Storm Island" {
 		t.Fatalf("rows = %+v", rows)
 	}
 	markers := bridgeGet[[]struct{ Type, Label string }](t, c, "/matches/"+strconv.FormatInt(rows[0].ID, 10)+"/markers")
 	if len(markers) != 2 || markers[0].Label != "Dark Hills" || markers[1].Label != "Storm Island" {
 		t.Fatalf("markers = %+v", markers)
 	}
-	if unfinished, err := c.db.FindUnfinished(background); err != nil || len(unfinished) != 0 {
+	eventually(t, "the next run is recorded", func() bool { return state() == "RECORDING" })
+	if unfinished, err := c.db.FindUnfinished(background); err != nil || len(unfinished) != 1 {
 		t.Fatalf("journal = %d rows, err = %v", len(unfinished), err)
 	}
 
-	g.write(lobby)
-	g.save(136, 13, 122)
 	eventually(t, "the outcome is read", func() bool { return bridgeGet[[]row](t, c, "/matches")[0].Result != nil })
 	got := bridgeGet[[]row](t, c, "/matches")[0]
 	if *got.Result != "win" || got.HeroName == nil || *got.HeroName != "Geppetto" || got.Difficulty == nil || *got.Difficulty != 3 {

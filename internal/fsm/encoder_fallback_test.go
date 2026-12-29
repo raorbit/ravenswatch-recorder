@@ -77,6 +77,7 @@ func newFallbackFixture(t *testing.T) *fallbackFixture {
 		}),
 		Logger: quietLog(),
 	})
+	f.machine.afterRun = 0
 	return f
 }
 

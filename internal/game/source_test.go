@@ -185,7 +185,7 @@ func TestTheGameClosingMidRunEndsTheRun(t *testing.T) {
 	r.poll(3)
 	r.want(StateInRun) // one look that misses the game could be a hiccup
 	r.poll(3)
-	r.want(StateInRun, StateRunOver)
+	r.want(StateInRun, StateClosed)
 	sent := len(r.frames)
 	r.poll(30)
 	if len(r.frames) != sent || r.beat.IsAlive() {
@@ -197,6 +197,18 @@ func TestTheGameClosingMidRunEndsTheRun(t *testing.T) {
 	if len(r.frames) != sent {
 		t.Fatal("the closed session's log was followed again")
 	}
+}
+
+// The recording goes on past the end of a run, so it has to hear of the game closing then as well.
+func TestTheGameClosingAfterARunIsSaidToo(t *testing.T) {
+	r := newRig(t)
+	r.running = true
+	r.write(firstLog, loadingLine, inGameLine, overLine)
+	r.poll(3)
+	r.running = false
+	r.poll(3)
+	r.poll(3)
+	r.want(StateRunOver, StateClosed)
 }
 
 func TestALineWrittenInTwoPartsIsReadWhole(t *testing.T) {

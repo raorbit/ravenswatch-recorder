@@ -1,7 +1,7 @@
 // Package outcome finds out how each recorded run went. The log never says, but the game's save counts
 // every hero's runs, wins and losses, and is written when the player is back in the lobby, seconds to
 // minutes after the run. The counts from before a run against those after it give the hero and the
-// result. A recording is finished long before that and never waits for it.
+// result. A recording may be stored before or after that, and never waits for it.
 package outcome
 
 import (
@@ -60,6 +60,10 @@ type Watcher struct {
 	runID   int64
 	over    bool
 	outcome *game.Outcome
+	// lastRunID and lastOutcome are the run before that. Its recording goes on after the run, so it can
+	// still be waiting to be stored when the next run begins.
+	lastRunID   int64
+	lastOutcome *game.Outcome
 }
 
 // New returns a Watcher. Feed it frames through OnFrame and start it with Run.
@@ -72,19 +76,19 @@ func (w *Watcher) OnFrame(frame game.Frame) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch frame.State {
-	case game.StateRunOver, game.StateLobby:
+	case game.StateRunOver, game.StateLobby, game.StateClosed:
 		w.over = w.runID != 0
 	case game.StateLoading:
 		// A first chapter loading is a new run, whose seed isn't known yet. If it ends before it is, its
 		// save must not be read as the last run's.
 		if frame.Chapter == 1 {
-			w.runID, w.over, w.outcome = 0, false, nil
+			w.beginRun(0)
 		}
 	case game.StateInRun:
 		if frame.RunID == 0 || frame.RunID == w.runID {
 			return
 		}
-		w.runID, w.over, w.outcome = frame.RunID, false, nil
+		w.beginRun(frame.RunID)
 		// Whatever an earlier run's save would have said, it has said by now.
 		if _, err := w.opts.Store.GiveUpOnOutcomes(context.Background(), frame.RunID); err != nil {
 			w.log.Warn("outcome: could not close the recordings with no outcome", "err", err)
@@ -92,12 +96,21 @@ func (w *Watcher) OnFrame(frame game.Frame) {
 	}
 }
 
-// OnRecorded applies an outcome that was known before the recording's row was stored, which happens
-// when stopping OBS takes longer than the game does to write its save.
+// beginRun moves on to a new run, whose seed is 0 until it is known.
+func (w *Watcher) beginRun(runID int64) {
+	if w.outcome != nil {
+		w.lastRunID, w.lastOutcome = w.runID, w.outcome
+	}
+	w.runID, w.over, w.outcome = runID, false, nil
+}
+
+// OnRecorded applies an outcome that was known before the recording's row was stored, which is usual:
+// the recording goes on for a while after the run, and the game saves in the meantime.
 func (w *Watcher) OnRecorded() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.apply()
+	w.apply(w.lastRunID, w.lastOutcome)
+	w.apply(w.runID, w.outcome)
 }
 
 // Run polls until ctx is cancelled. The first look only takes stock.
@@ -173,25 +186,25 @@ func (w *Watcher) take(path string, seen stamp, data []byte) {
 	}
 	w.log.Info("outcome: the save tells how the run went", "run", w.runID, "result", outcome.Result)
 	w.outcome = &outcome
-	w.apply()
+	w.apply(w.runID, w.outcome)
 }
 
-func (w *Watcher) apply() {
-	if w.outcome == nil {
+func (w *Watcher) apply(runID int64, outcome *game.Outcome) {
+	if outcome == nil {
 		return
 	}
-	changed, err := w.opts.Store.ApplyOutcome(context.Background(), w.runID, store.Outcome{
-		Hero:       w.outcome.Hero,
-		HeroSlot:   w.outcome.HeroSlot,
-		Result:     w.outcome.Result,
-		Difficulty: w.outcome.Difficulty,
+	changed, err := w.opts.Store.ApplyOutcome(context.Background(), runID, store.Outcome{
+		Hero:       outcome.Hero,
+		HeroSlot:   outcome.HeroSlot,
+		Result:     outcome.Result,
+		Difficulty: outcome.Difficulty,
 	})
 	if err != nil {
-		w.log.Warn("outcome: could not store the outcome", "run", w.runID, "err", err)
+		w.log.Warn("outcome: could not store the outcome", "run", runID, "err", err)
 		return
 	}
 	if changed > 0 {
-		w.opts.Publisher.Publish("match.enriched", map[string]any{"runId": w.runID})
+		w.opts.Publisher.Publish("match.enriched", map[string]any{"runId": runID})
 	}
 }
 

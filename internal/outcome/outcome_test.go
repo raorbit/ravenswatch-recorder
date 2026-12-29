@@ -174,3 +174,18 @@ func TestASaveStillBeingWrittenIsLeftForTheNextLook(t *testing.T) {
 		t.Fatalf("row %+v", row)
 	}
 }
+
+// A recording goes on after its run, so the next run can be what ends it.
+func TestARecordingStoredAsTheNextRunLoadsStillGetsItsOutcome(t *testing.T) {
+	r := newRig(t)
+	r.save(10, 1, 9)
+	r.play(7)
+	r.save(11, 2, 9)
+	r.frame(game.StateLoading, 0, 1)
+	r.frame(game.StateLoading, 0, 1)
+	id := r.record(7)
+	r.frame(game.StateInRun, 8, 1)
+	if row := r.row(id); row.Result != "win" || row.EnrichmentState != "enriched" {
+		t.Fatalf("row %+v", row)
+	}
+}

@@ -4,8 +4,9 @@
 //
 // Recording starts while the first chapter loads, so OBS's start latency can't clip the opening of the
 // run, and one recording covers every chapter. A run already being played is a valid entry too, for
-// an app started late. The run ending, the lobby, or a forced finalize from the watchdog cuts the
-// recording: thumbnail before stop, then the match row and its markers in one transaction. A run's
+// an app started late. Once the run has ended the recording goes on for afterRunNanos, for the
+// scoreboard. That time running out, the next run, the game closing, or a forced finalize from the
+// watchdog cuts the recording: thumbnail before stop, then the match row and its markers in one transaction. A run's
 // row says "match" throughout the code, the name this app's origin, a Dota recorder, gave it.
 package fsm
 
@@ -62,6 +63,9 @@ const (
 	// A thumbnail is taken this long into a chapter, and then again this often.
 	thumbSettleNanos = 20_000_000_000
 	thumbEveryNanos  = 120_000_000_000
+
+	// afterRunNanos is how long a recording goes on once its run is over, so the scoreboard is in it.
+	afterRunNanos = 120_000_000_000
 
 	// logEvery spaces repeated lines out while a start is retried once a second: one a
 	// minute, after the first.
@@ -256,6 +260,9 @@ type Machine struct {
 	log       *slog.Logger
 	diff      func(curr *game.Frame, state *taggerState, recordConfirmedNanos int64, durationS float64) []PendingMarker
 
+	// afterRun is afterRunNanos, except in tests that aren't about it.
+	afterRun int64
+
 	mu      sync.Mutex
 	state   atomic.Int32
 	session *session
@@ -295,6 +302,7 @@ func New(opts Options) *Machine {
 		restarter: opts.Restarter,
 		log:       opts.Logger,
 		diff:      diff,
+		afterRun:  afterRunNanos,
 	}
 	if m.publisher == nil {
 		m.publisher = noPublisher{}
@@ -351,8 +359,10 @@ func (m *Machine) onFrame(frame game.Frame) {
 		}
 	case StateRecording:
 		switch {
-		case frame.State == game.StateRunOver || frame.State == game.StateLobby:
+		case frame.State == game.StateClosed:
 			m.finalizeRecording()
+		case frame.State == game.StateRunOver || frame.State == game.StateLobby:
+			m.recordAfterRun(frame)
 		case m.shouldRollToNewRecording(&frame):
 			m.log.Info("fsm: new run while recording, finalizing the current one first",
 				"state", frame.State, "match_id", frame.RunID)
@@ -365,6 +375,27 @@ func (m *Machine) onFrame(frame game.Frame) {
 		}
 	}
 	// ARMED and STOPPING are transient, and a frame arriving during them is a no-op.
+}
+
+// recordAfterRun keeps recording for a while once the run is over. The lobby doesn't cut that short: the
+// log doesn't say when the scoreboard is on screen.
+func (m *Machine) recordAfterRun(frame game.Frame) {
+	s := m.session
+	now := m.clock.Nanos()
+	if !s.runOver {
+		s.runOver = true
+		s.stopDueNanos = now + m.afterRun
+		m.log.Info("fsm: the run is over, recording on for the scoreboard", "session", s.surrogateID, "seconds", m.afterRun/1_000_000_000)
+		if s.thumbPath == "" {
+			// Too short a run to have one. Later there would only be menus to take it of.
+			m.takeThumbnail(s)
+		}
+	}
+	if now >= s.stopDueNanos {
+		m.finalizeRecording()
+		return
+	}
+	m.tagAndObserve(frame)
 }
 
 // ForceFinalize finalizes the in-flight recording as if the run had ended, for when the feed died
@@ -582,12 +613,15 @@ func inRun(frame *game.Frame) bool {
 }
 
 // shouldRollToNewRecording reports a frame of another run than the one being recorded, for when the
-// end of that one was missed. A seed can only be compared once both are known, and a chapter number
-// never goes down within a run.
+// end of that one was missed or it is still recording its scoreboard. A seed can only be compared once
+// both are known, and a chapter number never goes down within a run.
 func (m *Machine) shouldRollToNewRecording(frame *game.Frame) bool {
 	s := m.session
 	if s == nil || !inRun(frame) {
 		return false
+	}
+	if s.runOver {
+		return true
 	}
 	if s.runID != 0 && frame.RunID != 0 && frame.RunID != s.runID {
 		return true
@@ -858,7 +892,7 @@ func (m *Machine) finalizeRecording() {
 	m.log.Info("fsm: recording finalized", "match_row", matchRowID, "markers", len(s.markers), "seconds", durationS)
 }
 
-// captureAndStop stops the recording, after taking a thumbnail if the run was too short to have one. It
+// captureAndStop stops the recording, after taking a thumbnail if there is still none. It
 // never loses the recording to a failure in either: a missing thumbnail or video path still leaves a
 // row with its markers.
 func (m *Machine) captureAndStop(s *session) (videoPath, thumbPath string) {

@@ -1,14 +1,15 @@
 # Ravenswatch Recorder
 
 A local-only Windows app that records every Ravenswatch run automatically and marks its timeline. It
-sits in the tray, starts when a run starts, stops when it ends, and keeps one video per run. It brings
-its own OBS, so there is nothing to set up in OBS.
+sits in the tray, starts when a run starts, stops shortly after it ends, and keeps one video per run.
+It brings its own OBS, so there is nothing to set up in OBS.
 
 It is made from [Dota 2 Recorder](https://github.com/raorbit/dota-recorder) and runs beside it.
 
 ## What it does
 
-- **One video per run**, from the first loading screen to the end, across every chapter.
+- **One video per run**, from the first loading screen to the scoreboard, across every chapter. It
+  records for 2 minutes after the run ends, or until the next run starts or the game closes.
 - **Chapter markers.** Click one to jump to where the chapter starts.
 - **A marker key** (F8, changeable) for deaths, bosses or anything else worth finding again. Clicking
   such a marker lands 10 seconds before the key was pressed.

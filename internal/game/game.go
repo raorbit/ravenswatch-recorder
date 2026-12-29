@@ -27,8 +27,10 @@ const (
 	StateLoading State = "LOADING"
 	// StateInRun is a chapter being played.
 	StateInRun State = "IN_RUN"
-	// StateRunOver is the run having ended, won, lost or left, or the game having closed.
+	// StateRunOver is the run having ended, won, lost or left. The scoreboard follows it.
 	StateRunOver State = "RUN_OVER"
+	// StateClosed is the game having closed, or started over with a new log. Nothing is left to record.
+	StateClosed State = "CLOSED"
 )
 
 // Frame is one look at the game. WallClockMillis is for storage and display. MonotonicNanos is what
