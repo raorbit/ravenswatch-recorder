@@ -270,6 +270,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     if (get().loadState === 'loading') set({ loadState: 'ready' });
   };
 
+  // Refreshes the sidebar's counts alone. Starring several rows at once asks once per row and the
+  // answers can come out of order, so only the newest request's answer is kept.
+  let countsToken = 0;
+  const refreshCounts = async (): Promise<void> => {
+    const token = ++countsToken;
+    try {
+      const counts = await fetchBucketCounts();
+      if (token === countsToken) set({ counts });
+    } catch {
+      /* leave the stale badge; the next load() reconciles */
+    }
+  };
+
   // Sends every recording's delete at once, so each reaches the core even if this window closes
   // before the answers come; the core makes at most one of them wait for its maintenance lock and
   // queues the rest straight away. One that fails doesn't stop the others. Each answer lands as it
@@ -330,11 +343,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       set(failureReport('recording', errors, ids.length));
       void get().load({ silent: true });
     } else if (anyDone) {
-      try {
-        set({ counts: await fetchBucketCounts() });
-      } catch {
-        /* leave the stale badge; the next load() reconciles */
-      }
+      await refreshCounts();
     }
     return errors;
   };
@@ -380,11 +389,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       set(failureReport('clip', errors, ids.length));
       void get().load({ silent: true });
     } else if (anyDone) {
-      try {
-        set({ counts: await fetchBucketCounts() });
-      } catch {
-        /* leave the stale badge; the next load() reconciles */
-      }
+      await refreshCounts();
     }
     return { errors, queued };
   };
@@ -456,6 +461,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       try {
         await setStarred(id, starred);
         invalidatePendingLoad();
+        await refreshCounts();
       } catch {
         set((s) => ({
           matches: s.matches.map((m) => (m.id === id ? { ...m, starred: !starred } : m)),

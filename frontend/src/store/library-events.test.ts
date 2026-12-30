@@ -1096,3 +1096,43 @@ describe('a delete the core queues', () => {
     teardown();
   });
 });
+
+describe('starring a recording', () => {
+  const coreCounting = (stars: Set<string>, answerCounts: (n: number) => Promise<void>) =>
+    vi.fn((url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === 'PATCH') stars.add(u);
+      if (!u.includes('/buckets/counts')) return answerAsCore(url);
+      const counts = { ...EMPTY_COUNTS, starred: stars.size };
+      return answerCounts(stars.size).then(() => ({
+        ok: true,
+        json: async () => counts,
+        text: async () => JSON.stringify(counts),
+      }));
+    });
+
+  it('updates the Starred count', async () => {
+    vi.stubGlobal(
+      'fetch',
+      coreCounting(new Set(), () => Promise.resolve()),
+    );
+    await useLibraryStore.getState().toggleStar(1, true);
+    expect(useLibraryStore.getState().counts.starred).toBe(1);
+  });
+
+  it('keeps the newest count when an earlier answer comes last', async () => {
+    vi.stubGlobal(
+      'fetch',
+      coreCounting(
+        new Set(),
+        (n) => new Promise((resolve) => setTimeout(resolve, n === 1 ? 100 : 10)),
+      ),
+    );
+    const first = useLibraryStore.getState().toggleStar(1, true);
+    await flush();
+    const second = useLibraryStore.getState().toggleStar(2, true);
+    await vi.advanceTimersByTimeAsync(200);
+    await Promise.all([first, second]);
+    expect(useLibraryStore.getState().counts.starred).toBe(2);
+  });
+});

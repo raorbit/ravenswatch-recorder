@@ -32,6 +32,10 @@ type session struct {
 	thumbPath     string
 	thumbDueNanos int64
 
+	// runOver is set once the run has ended, and stopDueNanos is then when to stop recording.
+	runOver      bool
+	stopDueNanos int64
+
 	outputBytesSeen   bool
 	outputBytes       int64
 	outputGrewAtNanos int64

@@ -339,7 +339,7 @@ func newFixture(t *testing.T) *fixture {
 }
 
 func (f *fixture) newMachine(clk clock.Source) *Machine {
-	return New(Options{
+	m := New(Options{
 		Recorder:  f.obs,
 		Thumbs:    f.thumbs,
 		Store:     f.store,
@@ -349,6 +349,8 @@ func (f *fixture) newMachine(clk clock.Source) *Machine {
 		Restarter: f.restarter,
 		Logger:    slog.New(slog.NewTextHandler(f.logs, nil)),
 	})
+	m.afterRun = 0 // a run ending ends its recording; the tests about the time after it set this
+	return m
 }
 
 func (f *fixture) advanceSeconds(s int64) { f.nanos.Add(s * 1_000_000_000) }

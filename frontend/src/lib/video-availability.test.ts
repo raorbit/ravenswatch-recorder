@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   shouldShowNoVideoPlaceholder,
+  noVideoPlaceholder,
   retentionAffectsMatch,
   libraryEventRemovesVideo,
   afterStripClipDelete,
@@ -21,6 +22,22 @@ describe('shouldShowNoVideoPlaceholder', () => {
   it('hides the placeholder when a full VOD is available', () => {
     expect(shouldShowNoVideoPlaceholder(true, null)).toBe(false);
     expect(shouldShowNoVideoPlaceholder(true, 42)).toBe(false);
+  });
+});
+
+describe('noVideoPlaceholder', () => {
+  it('asks for a selection when no run is open, and claims nothing about a recording', () => {
+    expect(noVideoPlaceholder(null)).toEqual({
+      tag: '[ no recording selected ]',
+      sub: 'Select a recording below to play it',
+    });
+  });
+
+  it('names the open run whose video was removed', () => {
+    expect(noVideoPlaceholder('Merlin · Chapter 2')).toEqual({
+      tag: '[ no video · recording removed ]',
+      sub: 'Merlin · Chapter 2',
+    });
   });
 });
 

@@ -145,18 +145,16 @@ func (s *Source) lookForTheGame() {
 	s.missed = 0
 	if s.file != nil {
 		s.read(true) // what it wrote as it closed
-		s.endRun()
+		s.sendClosed()
 	}
 	s.stale = s.path
 	s.closeLog()
 }
 
-// endRun closes a run the log never ended, because the game crashed, was closed or started over.
-func (s *Source) endRun() {
-	if s.tracker.inRun() {
-		s.tracker.state = StateRunOver
-		s.send()
-	}
+// sendClosed says the game behind the followed log is gone. The log doesn't: a crash ends it mid-run.
+func (s *Source) sendClosed() {
+	s.tracker.state = StateClosed
+	s.send()
 }
 
 // newestLog returns the newest log's path. The names carry the launch time, so they sort by age.
@@ -195,7 +193,7 @@ func (s *Source) follow(path string) {
 		return
 	}
 	if s.file != nil {
-		s.endRun()
+		s.sendClosed()
 	}
 	s.closeLog()
 	s.file, s.path = file, path

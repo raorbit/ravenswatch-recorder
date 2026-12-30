@@ -18,6 +18,7 @@ import { markerSeekTarget, shouldShowVodOverlay } from '../lib/marker-overlay';
 import { SPACE_OWNING_TARGETS, shouldSpaceTogglePlayback } from '../lib/playback-hotkeys';
 import {
   shouldShowNoVideoPlaceholder,
+  noVideoPlaceholder,
   libraryEventRemovesVideo,
   afterStripClipDelete,
   releaseVideo,
@@ -171,7 +172,7 @@ export function VideoPlayer({
   const matchIdRef = useRef<number | null>(matchId);
   // Counts every change of the open match, so onDeleteClip can tell the match it was asked from
   // apart from the same match left and opened again while the delete waited (see
-  // afterStripClipDelete).
+  // afterStripClipDelete), and onConfirmClip can tell that its match is no longer the open one.
   const selectionRef = useRef(0);
 
   // Self-contained per-selection fetch: markers + detail (for durationS + video
@@ -438,9 +439,11 @@ export function VideoPlayer({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Null with nothing selected: there is no run to name.
   const caption = match
     ? [runLabel(match), chapterLabel(match)].filter((part) => part !== null).join(' · ')
-    : 'Select a run to play';
+    : null;
+  const placeholder = noVideoPlaceholder(caption);
 
   // Seek the <video> to a marker's video offset. Harmless no-op on an empty /
   // seeded video element (no src, no duration) thanks to the try/catch + finite
@@ -565,17 +568,23 @@ export function VideoPlayer({
     const startOffsetS = Math.min(clipRange.inS, clipRange.outS);
     const endOffsetS = Math.max(clipRange.inS, clipRange.outS);
     if (endOffsetS - startOffsetS <= 0) return; // degenerate window — nothing to cut
+    const askedIn = selectionRef.current;
     setCreatingClip(true);
     try {
       const created = await createClip(matchId, { startOffsetS, endOffsetS });
+      // Another match was opened before the core answered. The clip is saved under its own match, so
+      // leave this one's strip, its clip fetch and its scissors alone.
+      if (selectionRef.current !== askedIn) return;
       // Bump so an in-flight clip fetch can't resolve afterward and drop the just-created row.
       clipFetchTokenRef.current++;
-      setClips((prev) => [...prev, created]);
+      // The core announces the clip before it answers, so a clip.created refresh may have listed it
+      // already. Keep that row: it is at least as fresh as this one.
+      setClips((prev) => (prev.some((c) => c.id === created.id) ? prev : [...prev, created]));
       setClipRange(null);
     } catch {
       /* leave clip mode armed so the user can retry */
     } finally {
-      setCreatingClip(false);
+      if (selectionRef.current === askedIn) setCreatingClip(false);
     }
   }
 
@@ -782,8 +791,8 @@ export function VideoPlayer({
           is playing a clip still has video on screen, so the placeholder must not paint over it. */}
       {shouldShowNoVideoPlaceholder(hasVideo, activeClipId) && (
         <div className="vp-placeholder">
-          <div className="vp-placeholder-tag">[ no video · recording removed ]</div>
-          <div className="vp-placeholder-sub">{caption}</div>
+          <div className="vp-placeholder-tag">{placeholder.tag}</div>
+          <div className="vp-placeholder-sub">{placeholder.sub}</div>
         </div>
       )}
 
