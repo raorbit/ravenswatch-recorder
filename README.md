@@ -21,7 +21,7 @@ It is made from [Dota 2 Recorder](https://github.com/raorbit/dota-recorder) and 
 - **Storage caps.** Past 50 GB (changeable) it deletes unstarred videos: losses first, then the
   oldest, with the last 7 days kept until nothing older is left. The run stays in the list.
 
-![The player with the clip tool open: the blue marks are chapters, the yellow handles are the start and end of the clip](docs/media/clip.png)
+![A run playing fullscreen, with the chapters marked in blue on the timeline along the bottom](docs/media/player.jpg)
 
 ## Installing it
 
