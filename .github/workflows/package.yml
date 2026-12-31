@@ -1,0 +1,98 @@
+# Builds the installer and tries it on a clean machine. For a version tag it then attaches it to a draft
+# GitHub release. The release stays a draft: the updater ignores drafts, so nothing reaches installed
+# copies until a person has looked at it and published it.
+name: package
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/package.yml
+      - Taskfile.yml
+      - build/**
+      - frontend/package.json
+      - tools/**
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install the build tools
+        shell: bash
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          choco install nsis --no-progress --yes
+          echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+
+      - name: Fetch OBS and ffmpeg
+        run: task fetch
+
+      - name: Build the installer
+        run: task package
+
+      - name: Write checksums.txt
+        run: task release:checksums
+
+      # A release no installed copy takes is worse than none, so it has to be newer than the latest one.
+      # Before the first release GitHub answers 404 and there is nothing to be newer than.
+      - name: Verify the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            task release:verify
+          elif latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>latest.err)"; then
+            task release:verify -- -tag "$GITHUB_REF_NAME" -latest "$latest"
+          elif grep -q "HTTP 404" latest.err; then
+            task release:verify -- -tag "$GITHUB_REF_NAME"
+          else
+            cat latest.err >&2
+            exit 1
+          fi
+
+      - name: Install, start and uninstall it
+        run: ./scripts/try-installer.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: |
+            bin/Ravenswatch-Recorder-Setup-*.exe
+            bin/checksums.txt
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: bin
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME" bin/*

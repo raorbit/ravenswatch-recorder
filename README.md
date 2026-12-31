@@ -21,13 +21,18 @@ It is made from [Dota 2 Recorder](https://github.com/raorbit/dota-recorder) and 
 
 ## Installing it
 
-```powershell
-task fetch     # once: OBS and ffmpeg, about 280 MB, checksum-verified
-task build     # makes bin\ravenrec.exe
-task install   # copies it to your Programs folder, adds a Start menu entry and starts it
-```
+Download `Ravenswatch-Recorder-Setup-<version>.exe` from the
+[latest release](https://github.com/raorbit/ravenswatch-recorder/releases/latest) and run it. It needs
+64-bit Windows 10 or 11.
 
-To update, quit it from the tray, then run `task build` and `task install` again.
+- **Windows may warn about the installer**, because it isn't code-signed. Choose **More info → Run anyway**.
+  `checksums.txt` in the release holds its SHA-256 if you want to check the download.
+- **It asks for administrator rights once**, for a firewall rule that keeps other computers away from the
+  OBS it brings. If you decline, everything still works.
+
+It updates itself from the releases here. Uninstall it under **Settings → Apps** in Windows; your
+recordings and library stay.
+
 **Settings → General → Launch at login** starts it hidden in the tray when you sign in.
 
 Recordings go to `Videos\RavenswatchRec`. The library, settings and log are in
@@ -54,4 +59,23 @@ and type the name in once: every recording, old and new, then shows it. You can 
 The game writes a plain-text log and a save in its install folder. The recorder reads both and changes
 neither, and never touches the game's memory. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details.
 
-Nothing leaves your PC: no account, no telemetry, no server.
+Your recordings and data stay on your PC: no account, no telemetry, no server. The app goes online only
+to look for updates on GitHub.
+
+## Building it yourself
+
+```powershell
+task fetch     # once: OBS and ffmpeg, about 280 MB, checksum-verified
+task build     # makes bin\ravenrec.exe
+task install   # copies it to your Programs folder, adds a Start menu entry and starts it
+```
+
+To update that copy, quit it from the tray, then run `task build` and `task install` again.
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has the rest.
+
+## Licenses
+
+The recorder is [MIT](LICENSE). The installer also carries two separate programs, unchanged:
+[OBS Studio](https://github.com/obsproject/obs-studio) under the GPL v2, and
+[ffmpeg](https://ffmpeg.org), as [built by Gyan Doshi](https://github.com/GyanD/codexffmpeg), under the
+GPL v3. Their source is at those links.
