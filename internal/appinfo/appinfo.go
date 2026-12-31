@@ -33,12 +33,11 @@ const (
 	// FFmpegEnv overrides which ffmpeg cuts clips.
 	FFmpegEnv = "RAVENREC_FFMPEG_PATH"
 
-	// ReleaseOwner and ReleaseRepo name the GitHub repository the app would update itself from. It is
-	// private and has no releases yet, so no build does.
+	// ReleaseOwner and ReleaseRepo name the GitHub repository an installed copy updates itself from.
 	ReleaseOwner = "raorbit"
 	ReleaseRepo  = "ravenswatch-recorder"
 
-	// uninstallerName is the file an installer would write beside the exe.
+	// uninstallerName is the file the installer writes beside the exe (build/windows/installer.nsi).
 	uninstallerName = "uninstall.exe"
 
 	dataDirName     = "ravenswatch-recorder"
@@ -62,7 +61,8 @@ func IsInstalledBuild() bool {
 }
 
 // IsReleaseBuild reports whether this is a finished build rather than a development or debugging one.
-// `task build` makes one, and there is no installer yet, so it is the one that starts at sign-in.
+// `task build` makes one too, and scripts/install.ps1 installs it, so it may start at sign-in without the
+// installer.
 func IsReleaseBuild() bool { return isInstalledVersion(Version) }
 
 func isInstalled(version, exeDir string) bool {

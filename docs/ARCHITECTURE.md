@@ -81,7 +81,7 @@ needs all three, though it falls back to the exe alone if the title changes.
 | `internal/bridge` | the window's API |
 | `internal/clip`, `internal/retention` | cutting clips; storage caps and archive drives |
 | `internal/shell` | tray, window, notifications; only it and `cmd` may import Wails |
-| `internal/update` | self-updating; dormant, as there is no installer and the repository is private |
+| `internal/update` | self-updating from the GitHub releases, only in a copy the installer put there |
 
 ## Origin
 
