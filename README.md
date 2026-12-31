@@ -6,6 +6,8 @@ It brings its own OBS, so there is nothing to set up in OBS.
 
 It is made from [Dota 2 Recorder](https://github.com/raorbit/dota-recorder) and runs beside it.
 
+![The library: a run open in the player above the list of recorded runs, each with its hero, result, chapter reached and difficulty](docs/media/library.png)
+
 ## What it does
 
 - **One video per run**, from the first loading screen to the scoreboard, across every chapter. It
@@ -18,6 +20,8 @@ It is made from [Dota 2 Recorder](https://github.com/raorbit/dota-recorder) and 
 - **Clips**, cut out of a run in the player.
 - **Storage caps.** Past 50 GB (changeable) it deletes unstarred videos: losses first, then the
   oldest, with the last 7 days kept until nothing older is left. The run stays in the list.
+
+![The player with the clip tool open: the blue marks are chapters, the yellow handles are the start and end of the clip](docs/media/clip.png)
 
 ## Installing it
 
