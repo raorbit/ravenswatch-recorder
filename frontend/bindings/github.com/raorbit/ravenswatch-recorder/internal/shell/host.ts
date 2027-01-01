@@ -33,7 +33,7 @@ export function CheckForUpdates(): $CancellablePromise<$models.UpdateState> {
 }
 
 /**
- * GetAutoUpdate reports whether updates download in the background.
+ * GetAutoUpdate reports whether the app looks for updates and installs them by itself.
  */
 export function GetAutoUpdate(): $CancellablePromise<boolean> {
     return $Call.ByID(3076665290);

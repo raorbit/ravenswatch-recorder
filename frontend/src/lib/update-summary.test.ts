@@ -5,15 +5,22 @@ describe('updateSummary', () => {
   it("doesn't claim up to date before a check has finished", () => {
     expect(updateSummary(null, true).title).toBe('Not checked yet');
     expect(updateSummary({ status: 'idle' }, true).title).toBe('Not checked yet');
+    expect(updateSummary({ status: 'idle' }, false).desc).toContain('only looks when you choose');
+  });
+
+  it("says when a copy can't update itself", () => {
+    expect(updateSummary({ status: 'idle', noUpdater: true }, false).title).toBe(
+      "This copy can't update itself",
+    );
   });
 
   it('says why an available update is not downloading', () => {
     expect(
       updateSummary({ status: 'available', version: '0.3.0', recording: true }, true).desc,
     ).toContain('not recording');
-    expect(updateSummary({ status: 'available', version: '0.3.0' }, false).desc).toContain(
-      'Turn on Automatic updates',
-    );
+    const off = updateSummary({ status: 'available', version: '0.3.0' }, false).desc;
+    expect(off).toContain('release page');
+    expect(off).toContain('turn on Automatic updates');
   });
 
   it('offers the unattended install only while automatic updates are on', () => {

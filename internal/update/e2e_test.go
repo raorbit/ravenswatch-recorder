@@ -23,6 +23,8 @@ type liveController struct {
 func newLiveController(t *testing.T, g *fakeGitHub, current string) *liveController {
 	t.Helper()
 	l := &liveController{dir: t.TempDir(), states: make(chan State, 1024)}
+	prefs := NewPrefs(t.TempDir())
+	prefs.SetAutoUpdate(true)
 	c, err := NewController(Options{
 		CurrentVersion: current,
 		Owner:          testOwner,
@@ -30,7 +32,7 @@ func newLiveController(t *testing.T, g *fakeGitHub, current string) *liveControl
 		FeedBaseURL:    g.srv.URL,
 		HTTPClient:     g.srv.Client(),
 		DownloadDir:    l.dir,
-		PrefsDir:       t.TempDir(),
+		Prefs:          prefs,
 		Busy:           func(context.Context) Busy { return NotBusy },
 		IdleForInstall: func(context.Context) bool { return false },
 		Install: func(path string) error {

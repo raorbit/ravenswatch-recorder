@@ -34,7 +34,8 @@ Download `Ravenswatch-Recorder-Setup-<version>.exe` from the
 - **It asks for administrator rights once**, for a firewall rule that keeps other computers away from the
   OBS it brings. If you decline, everything still works.
 
-It updates itself from the releases here. Uninstall it under **Settings → Apps** in Windows; your
+It doesn't update itself unless you turn on **Settings → General → Automatic updates**. **Check now**,
+beside it, looks for a new version once. Uninstall the app under **Settings → Apps** in Windows; your
 recordings and library stay.
 
 **Settings → General → Launch at login** starts it hidden in the tray when you sign in.
@@ -64,7 +65,8 @@ The game writes a plain-text log and a save in its install folder. The recorder 
 neither, and never touches the game's memory. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details.
 
 Your recordings and data stay on your PC: no account, no telemetry, no server. The app goes online only
-to look for updates on GitHub.
+to look for updates on GitHub: when you choose **Check now**, regularly if you turn on automatic updates,
+and once if it fails to start, to tell you whether a newer version may fix it.
 
 ## Building it yourself
 

@@ -69,6 +69,12 @@ const (
 	rescuePoll = 250 * time.Millisecond
 )
 
+// autoUpdateOn reads the auto-update preference for a start that hasn't got as far as the shell.
+func autoUpdateOn() bool {
+	dataDir, err := appinfo.DataDir()
+	return err == nil && update.NewPrefs(dataDir).AutoUpdate()
+}
+
 // rescueByUpdating looks for a newer release and installs it, for a start that failed or that follows
 // a crash. It reports whether an installer was started, in which case this process only has to exit,
 // and otherwise the newer version it found and didn't install, blank when there is none.
@@ -77,8 +83,8 @@ const (
 // that crashes there before its first check two minutes in, could otherwise never be put right by a
 // later one. So before such a start gives up, and before one that follows a crash goes on, it asks once.
 //
-// A dry run and a development build have no updater and get no rescue. The user's choice not to
-// update by itself holds here too: the version is offered in the failure message instead.
+// A dry run and a development build have no updater and get no rescue. With auto-update off nothing
+// is downloaded here either: the version is offered in the failure message instead.
 func rescueByUpdating(logger *slog.Logger) (installing bool, offered string) {
 	if slices.Contains(os.Args[1:], shell.DryRunFlag) || !appinfo.IsInstalledBuild() {
 		return false, ""

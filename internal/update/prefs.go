@@ -12,8 +12,8 @@ const (
 	// PrefsFileName is the app-level preferences file, the same name 0.1.x kept in its userData.
 	PrefsFileName = "app-prefs.json"
 
-	// PrefAutoUpdate downloads updates in the background and installs one once the app sits idle in
-	// the tray. It defaults on, so people stay current without opting in.
+	// PrefAutoUpdate checks for updates and downloads them in the background, and installs one once the
+	// app sits idle in the tray. It defaults off, so the app fetches and runs nothing new unasked.
 	PrefAutoUpdate = "autoUpdate"
 
 	// PrefLaunchAtLogin starts the app hidden in the tray at sign-in. It defaults off.
@@ -41,15 +41,15 @@ func (p *Prefs) Path() string {
 	return p.path
 }
 
-// AutoUpdate reports the auto-update preference. Anything but an explicit false is on.
+// AutoUpdate reports the auto-update preference. Only an explicit true is on.
 func (p *Prefs) AutoUpdate() bool {
-	return p.Bool(PrefAutoUpdate, true)
+	return p.Bool(PrefAutoUpdate, false)
 }
 
 // SetAutoUpdate stores the auto-update preference and returns the value in effect afterwards, which
 // is the old one if the file couldn't be written.
 func (p *Prefs) SetAutoUpdate(on bool) bool {
-	return p.SetBool(PrefAutoUpdate, on, true)
+	return p.SetBool(PrefAutoUpdate, on, false)
 }
 
 // LaunchAtLogin reports the launch-at-login preference. Only an explicit true is on.

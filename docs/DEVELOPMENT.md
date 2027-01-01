@@ -17,7 +17,8 @@ task test          # vet, Go tests, and the window's typecheck, tests and lint
    `build/windows/info.json`, and merge it to `main`.
 2. Tag that commit `v<version>` and push the tag. The `package` workflow builds the installer, installs,
    updates and uninstalls it on a clean machine, and attaches it to a draft release.
-3. Write the notes and publish the draft. Installed copies update themselves from then on.
+3. Write the notes and publish the draft. Installed copies with automatic updates on
+   install it from then on; the rest see it when the user checks.
 
 `task package` builds the same installer locally into `bin\`. It needs [NSIS](https://nsis.sourceforge.io)
 on the PATH.

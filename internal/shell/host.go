@@ -66,7 +66,7 @@ func (h *Host) RevealPath(path string) {
 	}
 }
 
-// GetAutoUpdate reports whether updates download in the background.
+// GetAutoUpdate reports whether the app looks for updates and installs them by itself.
 func (h *Host) GetAutoUpdate() bool {
 	return h.shell.prefs != nil && h.shell.prefs.AutoUpdate()
 }
@@ -88,7 +88,7 @@ func (h *Host) GetUpdateState() UpdateState {
 	if h.shell.dryRun {
 		return dryRunUpdateState
 	}
-	return UpdateState{Status: string(update.StatusIdle)}
+	return noUpdaterState
 }
 
 // CheckForUpdates checks now, whatever the auto-update preference says, and returns the state the
@@ -99,7 +99,7 @@ func (h *Host) CheckForUpdates() UpdateState {
 		return dryRunUpdateState
 	}
 	if updater == nil {
-		return UpdateState{Status: string(update.StatusNotAvailable)}
+		return noUpdaterState
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
 	defer cancel()

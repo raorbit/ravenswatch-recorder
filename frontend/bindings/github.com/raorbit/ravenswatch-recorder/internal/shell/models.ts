@@ -22,4 +22,10 @@ export interface UpdateState {
      * which a dry run hands it in place of an update state.
      */
     "dryRun"?: boolean;
+
+    /**
+     * NoUpdater says this copy can't update itself, so the window doesn't offer a switch and a check
+     * that would do nothing.
+     */
+    "noUpdater"?: boolean;
 }

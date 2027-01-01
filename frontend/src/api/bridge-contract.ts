@@ -24,6 +24,8 @@ export interface UpdateState {
   // True when the app is a dry run (ravenrec.exe --dry-run), which watches matches without recording
   // them and never updates itself. A dry run has no updater, so this is all its update state says.
   readonly dryRun?: boolean;
+  // True when this copy can't update itself: the installer didn't put it there. Nothing else is set.
+  readonly noUpdater?: boolean;
 }
 
 export interface RavenrecBridge {
@@ -44,7 +46,8 @@ export interface RavenrecBridge {
   // Reveals a file in the OS file manager (Explorer), selecting it. Backs the recording
   // right-click "Reveal in folder" action. A blank/missing path is a no-op.
   readonly revealPath: (path: string) => Promise<void>;
-  // App-update pref the shell owns: gates whether updates download in the background.
+  // App-update pref the shell owns, off by default: whether the app checks for updates by itself,
+  // downloads them in the background and installs them once idle.
   // Both resolve the effective value the shell stored.
   readonly getAutoUpdate: () => Promise<boolean>;
   readonly setAutoUpdate: (value: boolean) => Promise<boolean>;
