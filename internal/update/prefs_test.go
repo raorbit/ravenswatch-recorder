@@ -11,8 +11,8 @@ import (
 
 func TestMissingPrefsReadAsTheDefaults(t *testing.T) {
 	p := NewPrefs(t.TempDir())
-	if !p.AutoUpdate() {
-		t.Error("auto-update should default on")
+	if p.AutoUpdate() {
+		t.Error("auto-update should default off")
 	}
 	if p.LaunchAtLogin() {
 		t.Error("launch at login should default off")
@@ -25,22 +25,22 @@ func TestMissingPrefsReadAsTheDefaults(t *testing.T) {
 func TestPrefsPersistAcrossInstances(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "not-yet-created")
 	p := NewPrefs(dir)
-	if got := p.SetAutoUpdate(false); got {
-		t.Fatal("SetAutoUpdate(false) returned true")
+	if got := p.SetAutoUpdate(true); !got {
+		t.Fatal("SetAutoUpdate(true) returned false")
 	}
 	if got := p.SetLaunchAtLogin(true); !got {
 		t.Fatal("SetLaunchAtLogin(true) returned false")
 	}
 
 	again := NewPrefs(dir)
-	if again.AutoUpdate() || !again.LaunchAtLogin() {
+	if !again.AutoUpdate() || !again.LaunchAtLogin() {
 		t.Fatalf("read back autoUpdate=%v launchAtLogin=%v", again.AutoUpdate(), again.LaunchAtLogin())
 	}
 	if p.Path() != filepath.Join(dir, "app-prefs.json") {
 		t.Fatalf("path = %q", p.Path())
 	}
 	data, _ := os.ReadFile(p.Path())
-	if !strings.HasSuffix(string(data), "}\n") || !strings.Contains(string(data), "\n  \"autoUpdate\": false") {
+	if !strings.HasSuffix(string(data), "}\n") || !strings.Contains(string(data), "\n  \"autoUpdate\": true") {
 		t.Fatalf("file is not indented JSON with a trailing newline:\n%s", data)
 	}
 }
@@ -74,11 +74,10 @@ func TestRewritingPrefsKeepsUnknownKeys(t *testing.T) {
 
 func TestPrefsReadNonBooleansAsTheDefault(t *testing.T) {
 	p := NewPrefs(t.TempDir())
-	if err := os.WriteFile(p.Path(), []byte(`{"autoUpdate": "no", "launchAtLogin": 1}`), 0o644); err != nil {
+	if err := os.WriteFile(p.Path(), []byte(`{"autoUpdate": "yes", "launchAtLogin": 1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 0.1.x read autoUpdate as "anything but false" and launchAtLogin as "only true".
-	if !p.AutoUpdate() || p.LaunchAtLogin() {
+	if p.AutoUpdate() || p.LaunchAtLogin() {
 		t.Fatalf("autoUpdate=%v launchAtLogin=%v", p.AutoUpdate(), p.LaunchAtLogin())
 	}
 	if !p.Bool("missing", true) || p.Bool("missing", false) {
@@ -92,7 +91,7 @@ func TestACorruptPrefsFileReadsAsTheDefaults(t *testing.T) {
 		if err := os.WriteFile(p.Path(), []byte(junk), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if !p.AutoUpdate() || p.LaunchAtLogin() {
+		if p.AutoUpdate() || p.LaunchAtLogin() {
 			t.Errorf("%q: autoUpdate=%v launchAtLogin=%v", junk, p.AutoUpdate(), p.LaunchAtLogin())
 		}
 	}
@@ -108,8 +107,8 @@ func TestAFailedPrefsWriteReportsTheValueStillInEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := NewPrefs(blocker)
-	if got := p.SetAutoUpdate(false); !got {
-		t.Fatal("reported auto-update off although nothing was stored")
+	if got := p.SetAutoUpdate(true); got {
+		t.Fatal("reported auto-update on although nothing was stored")
 	}
 }
 
@@ -120,10 +119,12 @@ func TestTheControllerStoresTheAutoUpdatePreference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.AutoUpdate() {
-		t.Fatal("auto-update should default on")
+	if c.AutoUpdate() {
+		t.Fatal("auto-update should default off")
 	}
-	if c.SetAutoUpdate(false) || c.AutoUpdate() || NewPrefs(dir).AutoUpdate() {
-		t.Fatal("turning auto-update off did not stick")
+	c.fetch = func(context.Context) (*release, error) { return nil, nil }
+	if !c.SetAutoUpdate(true) || !c.AutoUpdate() || !NewPrefs(dir).AutoUpdate() {
+		t.Fatal("turning auto-update on did not stick")
 	}
+	c.stop()
 }

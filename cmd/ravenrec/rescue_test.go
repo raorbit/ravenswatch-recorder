@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,17 +53,21 @@ func releaseFeed(t *testing.T, version string, tamper bool) (baseURL string, ins
 	return server.URL, installer
 }
 
-// rescueOptions are the options of a rescue of version 0.2.0 against the feed at baseURL. started
-// receives the installer the rescue starts.
+// rescueOptions are the options of a rescue of version 0.2.0 against the feed at baseURL, with
+// auto-update turned on. started receives the installer the rescue starts.
 func rescueOptions(t *testing.T, baseURL string, started *[]string) update.Options {
 	t.Helper()
+	prefsDir := t.TempDir()
+	if !update.NewPrefs(prefsDir).SetAutoUpdate(true) {
+		t.Fatal("could not turn auto-update on")
+	}
 	return update.Options{
 		CurrentVersion: "0.2.0",
 		Owner:          "someone",
 		Repo:           "recorder",
 		FeedBaseURL:    baseURL,
 		DownloadDir:    t.TempDir(),
-		PrefsDir:       t.TempDir(),
+		PrefsDir:       prefsDir,
 		Install: func(installer string) error {
 			*started = append(*started, installer)
 			return nil
@@ -117,16 +120,13 @@ func TestWithNothingNewerAFailedStartInstallsNothing(t *testing.T) {
 	}
 }
 
-// Auto-update turned off is the user's choice, and a failed start doesn't overrule it. The version is
-// handed back for the failure message to name.
+// Auto-update is off until the user turns it on, and a failed start doesn't overrule that. The version
+// is handed back for the failure message to name.
 func TestWithAutoUpdateOffTheNewerVersionIsOnlyOffered(t *testing.T) {
 	baseURL, _ := releaseFeed(t, "0.2.1", false)
 	var started []string
 	opts := rescueOptions(t, baseURL, &started)
-	prefs := filepath.Join(opts.PrefsDir, update.PrefsFileName)
-	if err := os.WriteFile(prefs, []byte(`{"autoUpdate": false}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	opts.PrefsDir = t.TempDir()
 
 	installing, offered := runRescue(t, opts)
 

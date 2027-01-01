@@ -78,9 +78,7 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 	t.Helper()
 	h := &harness{t: t, busy: o.busy, idle: o.idle, now: time.UnixMilli(1_000_000), logs: &bytes.Buffer{}, marker: &fakeMarker{}}
 	h.prefs = NewPrefs(t.TempDir())
-	if o.disabled {
-		h.prefs.SetAutoUpdate(false)
-	}
+	h.prefs.SetAutoUpdate(!o.disabled)
 	c, err := NewController(Options{
 		CurrentVersion: "1.0.0",
 		Owner:          testOwner,
