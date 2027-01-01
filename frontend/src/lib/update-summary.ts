@@ -16,6 +16,12 @@ export function updateSummary(
       desc: u.error ?? "A dry run doesn't update itself.",
     };
   }
+  if (u?.noUpdater === true) {
+    return {
+      title: "This copy can't update itself",
+      desc: 'Only a copy put there by the installer can. Update this one the way you installed it.',
+    };
+  }
   switch (u?.status) {
     case 'checking':
       return { title: 'Checking for updates…', desc: 'Looking for a newer version.' };
@@ -28,7 +34,7 @@ export function updateSummary(
             ? 'The download will start once the recorder is responding again.'
             : autoOn
               ? 'Starting download…'
-              : 'Turn on Automatic updates to download and install it.',
+              : 'Get the installer from its release page, or turn on Automatic updates to have it installed for you.',
       };
     case 'downloading':
       return {
@@ -55,6 +61,11 @@ export function updateSummary(
     default:
       // Before the first check completes (and all session, if auto-update is off) — don't claim
       // "up to date" without having actually checked.
-      return { title: 'Not checked yet', desc: 'No update check has completed yet.' };
+      return {
+        title: 'Not checked yet',
+        desc: autoOn
+          ? 'The first check comes a couple of minutes after the app starts.'
+          : 'With Automatic updates off, the app only looks when you choose Check now.',
+      };
   }
 }

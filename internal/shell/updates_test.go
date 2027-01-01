@@ -110,8 +110,19 @@ func TestADryRunNeverUpdatesAndSaysSo(t *testing.T) {
 			t.Errorf("%s in a dry run reads %+v, which doesn't say a dry run never updates", name, state)
 		}
 	}
-	if normal := (&Host{shell: &Shell{}}).GetUpdateState(); normal.Status != string(update.StatusIdle) || normal.DryRun {
-		t.Errorf("a build without an updater that isn't a dry run reads %+v", normal)
+}
+
+// A switch and a check that do nothing would look like they work, so the window is told not to offer
+// them.
+func TestACopyWithNoUpdaterSaysSo(t *testing.T) {
+	host := &Host{shell: &Shell{}}
+	for name, state := range map[string]UpdateState{"the state": host.GetUpdateState(), "a check": host.CheckForUpdates()} {
+		if state.Status != string(update.StatusIdle) || !state.NoUpdater || state.DryRun {
+			t.Errorf("%s in a copy with no updater reads %+v", name, state)
+		}
+	}
+	if with := toUpdateState(update.State{Status: update.StatusIdle}); with.NoUpdater {
+		t.Errorf("a copy with an updater reads %+v", with)
 	}
 }
 

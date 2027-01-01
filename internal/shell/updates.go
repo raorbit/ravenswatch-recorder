@@ -41,6 +41,9 @@ type UpdateState struct {
 	// DryRun says the app only watches matches (DryRunFlag). The window marks itself from this,
 	// which a dry run hands it in place of an update state.
 	DryRun bool `json:"dryRun,omitempty"`
+	// NoUpdater says this copy can't update itself, so the window doesn't offer a switch and a check
+	// that would do nothing.
+	NoUpdater bool `json:"noUpdater,omitempty"`
 }
 
 func toUpdateState(state update.State) UpdateState {
@@ -68,8 +71,12 @@ var dryRunUpdateState = UpdateState{
 	DryRun: true,
 }
 
-// SetUpdater hands the shell the updater. Until it has one, as in a development build that can't
-// update itself, the window's update controls answer that nothing is going on.
+// noUpdaterState is what the update controls show in a copy that can't update itself, such as one
+// `task install` put there.
+var noUpdaterState = UpdateState{Status: string(update.StatusIdle), NoUpdater: true}
+
+// SetUpdater hands the shell the updater. It comes before Run, so a window that finds none is in a
+// copy that can't update itself.
 func (s *Shell) SetUpdater(updater Updater) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
