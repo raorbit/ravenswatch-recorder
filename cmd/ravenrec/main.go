@@ -83,9 +83,10 @@ func keepCrashTrace(logger *slog.Logger, logDir string) (lastRunCrashed bool) {
 
 func serve(logger, wailsLogger *slog.Logger, logDir string) error {
 	logger.Info("ravenrec: starting", "version", appinfo.Version, "pid", os.Getpid())
-	if keepCrashTrace(logger, logDir) {
+	if keepCrashTrace(logger, logDir) && autoUpdateOn() {
 		// A version that crashes at every start never reaches its updater's first check, two minutes
 		// in. So after a crash the newer version is looked for first, and installed if there is one.
+		// With auto-update off nothing would come of finding one, so GitHub isn't asked.
 		if installing, version := rescueByUpdating(logger); installing {
 			return &updatingInstead{version: version}
 		}
